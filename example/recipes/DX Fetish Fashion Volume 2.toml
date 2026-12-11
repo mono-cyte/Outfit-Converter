@@ -1,0 +1,7 @@
+# 示例：单件改用预设，其他套装继承 converter.toml [defaults]
+[[override]]
+match = [
+    "DXFII WildDreams Outfit 3BA",
+    "DXFII WildDreams All but Bra_Panty 3BA",
+]
+preset = "release"

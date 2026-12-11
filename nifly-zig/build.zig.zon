@@ -1,0 +1,14 @@
+.{
+    .name = .nifly_zig,
+    .version = "0.1.0",
+    .fingerprint = 0x737f172fa3d00570,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "nifly.zig",
+        "cabi",
+        "nifly",
+    },
+}

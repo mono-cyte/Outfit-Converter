@@ -1,0 +1,28 @@
+# Outfit Converter (3BA -> UBE) 工作区示例配置
+#
+# 目录即待转列表：`paths.mods` 下的每个子目录都会自动纳入转换（自动跳过 `.` 开头、`[UBE] `、`[3BA] ` 目录）。
+# 仅需微调参数、单件覆盖或禁用的 Mod，才需在 `recipes/<ModName>.toml` 建文件。
+
+[paths]
+ref = "ref"
+mods = "E:/Instances/SkyrimSE/mods"
+out = "out"
+recipes = "recipes"
+include = ["Somewhere in Between", "ahz.*Knight", "^BDO Reborn", "^BDOR", "^DX", "Queen Yharnam Dress", "Sangria", "POrtPlay"] # 留空则纳入全部子目录；非空时仅纳入匹配任一正则的目录
+# exclude = ["Backup$", "^_disabled"]
+
+[defaults]
+ref = "UBE SE 2.0 Uni_All"
+gap = 0.1
+float_threshold = 4.0
+fix_clipping = 0
+
+[presets.armor]
+ref = "UBE SE 2.0 Uni_All"
+gap = 0.5
+fix_clipping = 50
+
+[presets.release]
+ref = "<release>"
+gap = 0.1
+fix_clipping = 0

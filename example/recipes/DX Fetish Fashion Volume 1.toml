@@ -1,0 +1,17 @@
+# 示例：整包切到 <release>，定义本 Mod 专属局部预设，并用正则匹配单件 [[override]]
+ref = "<release>"
+
+[presets.tight_uni]
+ref = "UBE SE 2.0 Uni_All"
+gap = 0.15
+
+[[override]]
+match = [
+    "^DXFC CallMeYours (?:Nonet )?Top 3BA$",
+    "^DXFC TooHotForYou top 3BA$",
+]
+preset = "tight_uni"
+
+[[override]]
+match = "StrapsTop"
+preset = "release"

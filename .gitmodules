@@ -1,0 +1,6 @@
+[submodule "nanoflann-zig/nanoflann"]
+	path = nanoflann-zig/nanoflann
+	url = https://github.com/jlblancoc/nanoflann.git
+[submodule "nifly-zig/nifly"]
+	path = nifly-zig/nifly
+	url = https://github.com/ousnius/nifly.git

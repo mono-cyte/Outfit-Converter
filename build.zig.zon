@@ -1,0 +1,41 @@
+.{
+    .name = .ube_converter,
+    .version = "0.1.0",
+    .fingerprint = 0xa10957bc0692c76,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .nifly_zig = .{
+            .path = "nifly-zig",
+        },
+        .nanoflann_zig = .{
+            .path = "nanoflann-zig",
+        },
+        .xml = .{
+            .url = "https://github.com/ianprime0509/zig-xml/archive/refs/tags/0.2.2.tar.gz",
+            .hash = "xml-0.2.2-ZTbP35N4AgAN3HBgWmBp_LAQ0MIPKW17GAGMwx4DHGYK",
+        },
+        .zypy = .{
+            .url = "git+https://github.com/jokelbaf/ZyPy#v0.3.0",
+            .hash = "zypy-0.3.0-V_FwbUyZBgDAZ61lpUlVz45zeH3KDYd2md8x2l7pTHVr",
+        },
+        .toml = .{
+            .url = "git+https://github.com/sam701/zig-toml?ref=zig-0.17#4a13e49ce7d19ac2df8b87962d9f23c0f5dd5bdd",
+            .hash = "toml-0.3.0-bV14BRmkAQDSILPPyXc31aAXPtJa1Uh8Frug3i6InAUc",
+        },
+        .clap = .{
+            .url = "git+https://github.com/Hejsil/zig-clap#05faf3905e8548f5cc269a8836e154065e70128d",
+            .hash = "clap-0.12.0-oBajB4XpAQCF1WRKnD5KOKPsnwwT_NNdAJ7Ww3irYJac",
+        },
+        .regex = .{
+            .url = "git+https://github.com/zig-utils/zig-regex?ref=v0.5.3#f3785eafe5b6272c1dcb6aba41aaf69b5221fe72",
+            .hash = "zig_regex-0.5.3-omky0X8MLADTjScJqfrZpVmcFuW4cBWgtNTQLR1oAE-A",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "app",
+        "tools",
+    },
+}
