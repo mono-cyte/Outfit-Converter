@@ -639,7 +639,7 @@ pub const UbeRoute = struct {
             }
         }.lessThan);
 
-        var base_paths = try ube.refs.Paths.initUnchecked(allocator, ube.release, ref_root);
+        var base_paths = try ube.refs.Paths.init(allocator, io, ube.release, ref_root);
         defer base_paths.deinit();
         for (base_paths.release_segments) |seg| {
             h.writeFileStat(io, seg.id, seg.nif);
@@ -651,12 +651,21 @@ pub const UbeRoute = struct {
 
         for (refs_list.items) |ref_name| {
             if (ube.refs.isRelease(ref_name)) continue;
-            var uni_paths = try ube.refs.Paths.initUnchecked(allocator, ref_name, ref_root);
+            var uni_paths = ube.refs.Paths.init(allocator, io, ref_name, ref_root) catch |err| switch (err) {
+                error.InvalidReference => {
+                    h.writeStr("uni_unresolved");
+                    h.writeStr(ref_name);
+                    continue;
+                },
+                else => return err,
+            };
             defer uni_paths.deinit();
             const seg = uni_paths.uni_segments[0];
             h.writeFileStat(io, "uni_nif", seg.nif);
             if (seg.osd) |osd| h.writeFileStat(io, "uni_osd", osd);
             if (seg.sliders_osp) |osp| h.writeFileStat(io, "uni_osp", osp);
+            h.writeOptStr(seg.shape);
+            h.writeOptStr(seg.sliders_set);
         }
     }
 };

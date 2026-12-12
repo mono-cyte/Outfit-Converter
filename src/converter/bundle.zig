@@ -78,7 +78,11 @@ pub fn loadSegment(arena: std.mem.Allocator, io: std.Io, spec: route.Segment) !L
         try fpath.pathJoin(arena, &.{ fpath.dirName(spec.nif), "..", "..", "SliderSets", osp_leaf })
     else
         null;
-    const sliders = try osp.readSliders(arena, io, spec.sliders_osp orelse default_osp.?, folder);
+    const sliders = try osp.readSliders(arena, io, spec.sliders_osp orelse default_osp.?, .{
+        .folder = folder,
+        .set_name = spec.sliders_set,
+        .target_shape = shape_name,
+    });
 
     const osd_doc = if (spec.osd) |path|
         try osd.Document.init(arena, io, path, verts.len)
@@ -125,6 +129,9 @@ pub fn sameBundle(a: route.Bundle, b: route.Bundle) bool {
         const a_shape: []const u8 = sa.shape orelse "";
         const b_shape: []const u8 = sb.shape orelse "";
         if (!std.mem.eql(u8, a_shape, b_shape)) return false;
+        const a_set: []const u8 = sa.sliders_set orelse "";
+        const b_set: []const u8 = sb.sliders_set orelse "";
+        if (!std.mem.eql(u8, a_set, b_set)) return false;
     }
     return true;
 }
@@ -212,6 +219,7 @@ pub fn dupeSegment(arena: std.mem.Allocator, s: route.Segment) !route.Segment {
     if (s.shape) |v| out.shape = try arena.dupe(u8, v);
     if (s.osd) |v| out.osd = try arena.dupe(u8, v);
     if (s.sliders_osp) |v| out.sliders_osp = try arena.dupe(u8, v);
+    if (s.sliders_set) |v| out.sliders_set = try arena.dupe(u8, v);
     if (s.data_folder) |v| out.data_folder = try arena.dupe(u8, v);
     out.heel = try dupeHeelSpec(arena, s.heel);
     return out;

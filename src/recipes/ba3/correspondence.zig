@@ -55,5 +55,5 @@ pub fn ensureCbbe23baOsd(
         .{ .name = "CBBE to 3BA", .idx = idx, .diff = diff },
     };
     try converter_mod.osd.write(allocator, io, cache_path, &entries);
-    log.info("osd", "生成 CBBE→3BA 对应关系缓存：{s}（{d} 顶点）", .{ cache_path, r.verts.len });
+    log.info("osd", "generated CBBE->3BA correspondence cache: {s} ({d} verts)", .{ cache_path, r.verts.len });
 }

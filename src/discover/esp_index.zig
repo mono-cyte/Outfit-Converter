@@ -34,7 +34,7 @@ pub fn scanPlugin(
 ) ![]const mesh.EspRef {
     // 合法 Skyrim ESP 最大约 100 MB；上限与全项目一致，防畸形/恶意文件 OOM。
     const bytes = std.Io.Dir.cwd().readFileAlloc(io, plugin_path, allocator, std.Io.Limit.limited(common.MAX_READ)) catch |err| {
-        log.warn("esp", "跳过插件 {s}：{s}", .{ plugin_name, @errorName(err) });
+        log.warn("esp", "skipping plugin {s}: {s}", .{ plugin_name, @errorName(err) });
         return &.{};
     };
     return parsePlugin(allocator, io, mod_root, plugin_name, bytes, scope);
@@ -147,7 +147,7 @@ const Parser = struct {
             if (dend > limit) break;
             const raw = self.bytes[pos + 24 .. dend];
             self.handleRecord(sig, flags, form_id, raw) catch |err| {
-                log.debug("esp", "记录 {s} 解析失败：{s}", .{ sig, @errorName(err) });
+                log.debug("esp", "failed to parse record {s}: {s}", .{ sig, @errorName(err) });
             };
             pos = dend;
         }

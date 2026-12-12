@@ -111,7 +111,7 @@ pub fn convertWithSession(allocator: std.mem.Allocator, io: std.Io, mod_dir: []c
         .output = .{ .bs_root = bs_root, .group = group },
     });
     defer tasks.deinit();
-    log.info("discover", "规划出 {d} 条转换任务", .{tasks.tasks.len});
+    log.info("discover", "planned {d} conversion task(s)", .{tasks.tasks.len});
 
     // 自适应并发转换；头部件跳过。
     const cpus = sync.cpuCount();
@@ -156,7 +156,7 @@ pub fn convertWithSession(allocator: std.mem.Allocator, io: std.Io, mod_dir: []c
                 },
                 // 第三方 mod 里偶有本工程解析器读不了的网格（如异常 NIF）；单件失败不应中断整批转换。
                 else => |e| {
-                    log.warn("convert", "跳过 {s}：{s}", .{ task.src_nif, @errorName(e) });
+                    log.warn("convert", "skipping {s}: {s}", .{ task.src_nif, @errorName(e) });
                     _ = ctx.skipped.fetchAdd(1, .monotonic);
                     return;
                 },
@@ -165,7 +165,7 @@ pub fn convertWithSession(allocator: std.mem.Allocator, io: std.Io, mod_dir: []c
         }
     }.work);
 
-    log.info("convert", "→3BA 完成：{d} 条成功，{d} 条跳过，产物在 {s}", .{
+    log.info("convert", "->3BA done: {d} converted, {d} skipped, output at {s}", .{
         converted.load(.acquire),
         skipped.load(.acquire),
         bs_root,

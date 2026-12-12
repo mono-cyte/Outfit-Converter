@@ -136,7 +136,7 @@ test "osp.parseSlidersFromText: 首个 SliderSet 匹配时不释放返回值" {
         \\</SliderSetInfo>
     ;
 
-    const sliders = try osp.parseSlidersFromText(alloc, text, "TestFolder");
+    const sliders = try osp.parseSlidersFromText(alloc, text, .{ .folder = "TestFolder" });
     defer {
         for (sliders) |sl| sl.deinit(alloc);
         alloc.free(sliders);
@@ -167,7 +167,7 @@ test "osp.parseSlidersFromText: 后续 SliderSet 匹配时正确释放 first" {
         \\</SliderSetInfo>
     ;
 
-    const sliders = try osp.parseSlidersFromText(alloc, text, "TargetFolder");
+    const sliders = try osp.parseSlidersFromText(alloc, text, .{ .folder = "TargetFolder" });
     defer {
         for (sliders) |sl| sl.deinit(alloc);
         alloc.free(sliders);
@@ -192,7 +192,7 @@ test "osp.parseSlidersFromText: 无匹配时回退到 first" {
         \\</SliderSetInfo>
     ;
 
-    const sliders = try osp.parseSlidersFromText(alloc, text, "NonExistentFolder");
+    const sliders = try osp.parseSlidersFromText(alloc, text, .{ .folder = "NonExistentFolder" });
     defer {
         for (sliders) |sl| sl.deinit(alloc);
         alloc.free(sliders);
@@ -200,6 +200,41 @@ test "osp.parseSlidersFromText: 无匹配时回退到 first" {
 
     try testing.expectEqual(@as(usize, 1), sliders.len);
     try testing.expect(std.mem.eql(u8, sliders[0].name, "SliderX"));
+}
+
+test "osp.parseSlidersFromText: 按 set_name 与 target_shape 精确选择多集合/多形状滑块" {
+    const alloc = testing.allocator;
+
+    const text =
+        \\<?xml version="1.0"?>
+        \\<SliderSetInfo version="1">
+        \\  <SliderSet name="SetA">
+        \\    <DataFolder>SharedFolder</DataFolder>
+        \\    <Slider name="S1"><Data name="A_data" target="ShapeA">a.osd\A_data</Data></Slider>
+        \\  </SliderSet>
+        \\  <SliderSet name="SetB">
+        \\    <DataFolder>SharedFolder</DataFolder>
+        \\    <Slider name="S2">
+        \\      <Data name="Other_data" target="OtherShape">b.osd\Other_data</Data>
+        \\      <Data name="Target_data" target="ShapeB">b.osd\Target_data</Data>
+        \\    </Slider>
+        \\  </SliderSet>
+        \\</SliderSetInfo>
+    ;
+
+    const sliders = try osp.parseSlidersFromText(alloc, text, .{
+        .folder = "SharedFolder",
+        .set_name = "SetB",
+        .target_shape = "ShapeB",
+    });
+    defer {
+        for (sliders) |sl| sl.deinit(alloc);
+        alloc.free(sliders);
+    }
+
+    try testing.expectEqual(@as(usize, 1), sliders.len);
+    try testing.expectEqualStrings("S2", sliders[0].name);
+    try testing.expectEqualStrings("Target_data", sliders[0].data.?);
 }
 
 // ============================================================

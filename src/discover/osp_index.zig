@@ -32,7 +32,7 @@ pub fn scanDir(
         defer allocator.free(path);
         // 单个 .osp 通常几 KB~几 MB；上限与全项目一致，防畸形文件 OOM。
         const text = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, std.Io.Limit.limited(common.MAX_READ)) catch |err| {
-            log.warn("osp", "跳过 {s}：{s}", .{ name, @errorName(err) });
+            log.warn("osp", "skipping {s}: {s}", .{ name, @errorName(err) });
             continue;
         };
         defer allocator.free(text);

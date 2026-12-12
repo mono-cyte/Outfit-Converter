@@ -136,7 +136,10 @@ pub const Session = struct {
         errdefer self.allocator.destroy(cached);
 
         cached.key = key;
-        cached.paths = try refs.Paths.init(self.allocator, self.io, reference, self.ref_root);
+        cached.paths = refs.Paths.init(self.allocator, self.io, reference, self.ref_root) catch |err| {
+            if (err == error.InvalidReference) refs.logInvalidReferenceHint(self.allocator, self.io, self.ref_root, reference);
+            return err;
+        };
         errdefer cached.paths.deinit();
 
         try cached.converter.init(self.allocator, self.io, refs.buildRoute(reference, &cached.paths));
@@ -169,7 +172,10 @@ fn runWithReference(
     const converter: *converter_mod.Converter = if (session) |s|
         try s.getOrInit(reference)
     else blk: {
-        local_paths = try refs.Paths.init(allocator, io, reference, ref_root);
+        local_paths = refs.Paths.init(allocator, io, reference, ref_root) catch |err| {
+            if (err == error.InvalidReference) refs.logInvalidReferenceHint(allocator, io, ref_root, reference);
+            return err;
+        };
         try local_conv.init(allocator, io, refs.buildRoute(reference, &local_paths.?));
         has_local = true;
         break :blk &local_conv;
@@ -228,7 +234,7 @@ fn runWithReference(
                     return;
                 },
                 else => |e| {
-                    log.warn("convert", "跳过 {s}：{s}", .{ task.src_nif, @errorName(e) });
+                    log.warn("convert", "skipping {s}: {s}", .{ task.src_nif, @errorName(e) });
                     _ = ctx.skipped.fetchAdd(1, .monotonic);
                     return;
                 },
@@ -263,7 +269,7 @@ fn runGroup(
         error.ReferenceMismatch => {
             const outfits = try joinOutfits(allocator, tasks, group.task_indices);
             defer allocator.free(outfits);
-            log.warn("ref", "组 reference={s} 不匹配，整组降级到 fallback={s}：{s}", .{ group.reference, fallback, outfits });
+            log.warn("ref", "group reference={s} mismatch, falling back to {s}: {s}", .{ group.reference, fallback, outfits });
             return runWithReference(allocator, io, fallback, group.task_indices, tasks, specs, bs_root, label, ref_root, session);
         },
         else => |e| return e,
@@ -321,7 +327,7 @@ pub fn convertWithSession(allocator: std.mem.Allocator, io: std.Io, mod_dir: []c
         .output = .{ .bs_root = bs_root, .group = group },
     });
     defer tasks.deinit();
-    log.info("discover", "规划出 {d} 条转换任务", .{tasks.tasks.len});
+    log.info("discover", "planned {d} conversion task(s)", .{tasks.tasks.len});
 
     // 解析每件任务的参数 → 按参考分组 → 每组复用或构建 Converter 执行转换。
     const specs = try resolveSpecs(allocator, tasks.tasks, module_config, options.fallback);
@@ -342,7 +348,7 @@ pub fn convertWithSession(allocator: std.mem.Allocator, io: std.Io, mod_dir: []c
         total.skipped += stats.skipped;
     }
 
-    log.info("convert", "3BA→UBE 完成：{d} 条成功，{d} 条跳过，产物在 {s}", .{ total.converted, total.skipped, bs_root });
+    log.info("convert", "3BA->UBE done: {d} converted, {d} skipped, output at {s}", .{ total.converted, total.skipped, bs_root });
     return total;
 }
 

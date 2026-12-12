@@ -33,6 +33,8 @@ pub const Segment = struct {
     /// 显式 SliderSet 定义文件覆盖路径；null 时尝试
     /// <nif目录>/../../SliderSets/<nif目录名>.osp，找不到则没有滑块。
     sliders_osp: ?[]const u8 = null,
+    /// 显式目标 `<SliderSet name>`（单 OSP 含多 SliderSet 时精确选中）；null 时按 `data_folder` 匹配。
+    sliders_set: ?[]const u8 = null,
     /// OSP 的 DataFolder / OSD 目录名；null = basename(dirname(nif))。
     data_folder: ?[]const u8 = null,
     /// 仅 feet/heel 语义：OSD 中高跟位移对应的官方滑块声明。
