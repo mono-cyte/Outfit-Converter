@@ -13,7 +13,7 @@ const re = foundation.regex;
 const Sha256 = std.crypto.hash.sha2.Sha256;
 
 /// Bump when engine output format changes to automatically invalidate stale caches.
-pub const ENGINE_STATE_VERSION: u32 = 2;
+pub const ENGINE_STATE_VERSION: u32 = 3;
 
 pub const Fingerprint = [64]u8;
 

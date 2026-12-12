@@ -380,6 +380,46 @@
 
 ---
 
+### ISSUE-012
+- **标题**：单体重部件转换后被强制写成双体重（`GenWeights="true"`）且丢弃 `<OutputFile>` 属性，导致 SSEEdit 转换后的 ESP 找不到网格
+- **状态**：已修复（已通过全仓单测、Python 绑定与 `outfit2ube` 四场景端到端验证）
+- **涉及资产与复现条件**：
+  - Mod / Outfit / Shape：任意声明 `GenWeights="false"`（或 `PreventMorphFile="true"` / `KeepZappedShapes="true"`）的源 OSP 部件（如发饰、饰品、头发碰撞体），以及 ESP 回落路径下 `ARMA.DNAM[3] == 0` 的单体重件（如 `ahzWaywardKnight` 的 `helmcrest.nif`）和 `ARMA.DNAM[3] == 2` 的双体重件
+- **现象**：
+  - 原本单体重的部件被强制写出 `GenWeights="true"`，BodySlide 构建产出 `<name>_0.nif` + `<name>_1.nif`，而 SSEEdit 转换的 ESP 仍指向单体重 `<name>.nif`，导致游戏内网格读取失败；
+  - 同源问题：ESP 回落路径下双体重件（如 `cuirass_1.nif`）的 `defaultEsp` 未剥去 `_1`，导致 BodySlide 产出 `cuirass_1_0.nif` / `cuirass_1_1.nif`。
+- **根因**：
+  1. [src/converter/formats/osp.zig](src/converter/formats/osp.zig) 的 `writeSliderSet` 硬编码 `GenWeights="true"`、`PreventMorphFile="false"`、`KeepZappedShapes="false"`；
+  2. [src/bodyslide/osp_read.zig](src/bodyslide/osp_read.zig) 的 `readSliderSets` 仅读取 `<OutputFile>` 文本，丢弃了全部 XML 属性；
+  3. [src/discover/esp_index.zig](src/discover/esp_index.zig) 未读取 `ARMA.DNAM` 的女性体重开关位（`DNAM[3] & 0x02`）；
+  4. [src/recipes/naming.zig](src/recipes/naming.zig) 的 `defaultEsp` 无条件只剥 `.nif`，未根据双/单体重区分是否剥离 `_0`/`_1`。
+- **修复方案（体系化接入）**：
+  1. **中立契约层（[src/common/common.zig](src/common/common.zig)）**：新增 `OutputFileFlags{ gen_weights = true, prevent_morph_file = false, keep_zapped_shapes = false }` 并挂入 `OutputIdentity.flags`（与 `base` 语义耦合，使 `ube` / `ba3` 两条路线自动继承，零重复透传）；
+  2. **BodySlide 协议读取（[src/bodyslide/osp_read.zig](src/bodyslide/osp_read.zig)、[build.zig](build.zig)）**：在 `readElementText` 前解析 `<OutputFile>` 的 `GenWeights` / `PreventMorphFile` / `KeepZappedShapes`（尊重原作者原始声明，缺省按协议默认值，集合结束时重置）；
+  3. **发现层（[mesh_index.zig](src/discover/mesh_index.zig)、[osp_index.zig](src/discover/osp_index.zig)、[esp_index.zig](src/discover/esp_index.zig)、[discover/plan.zig](src/discover/plan.zig)）**：OSP 优先并原样透传 `OspRef.output_flags`；ESP 读取 `ARMA.DNAM[3] & 0x02`（缺 `DNAM` 时回落 `_[01].nif` 后缀）写入 `EspRef.gen_weights`；`cloneOsp`/`cloneEsp` 完整拷贝；
+  4. **配方与写出层（[naming.zig](src/recipes/naming.zig)、[recipes/plan.zig](src/recipes/plan.zig)、[output.zig](src/converter/output.zig)、[osp.zig](src/converter/formats/osp.zig)、[app/state.zig](app/state.zig)）**：`defaultOsp` 透传 `output_flags`；`defaultEsp` 仅在 `gen_weights == true` 时剥 `_0`/`_1`、单体重时保留文件名原貌（含作为编号的 `_1`）并置 `gen_weights = false`；`buildSliderSet` 与 `writeSliderSet` 按 `OutputFileFlags` 写出三个属性；`ENGINE_STATE_VERSION` 升至 `3` 自动刷新旧缓存。
+- **验证记录**：
+  - `zig build check --summary all`：24/24 步全部通过（含 `fmt-check` 与新增 `osp_read`、`osp_index`、`esp_index`、`discover/plan`、`recipes/naming`、`recipes/plan`、`converter/output`、`converter/formats/osp` 单测）；
+  - `zig build -Doptimize=ReleaseFast`：48/48 步全部成功；
+  - `tests/python/check_bindings.py`：7/7 通过；
+  - `outfit2ube.exe` 四场景端到端验证通过：OSP 自定义三属性（`GenWeights="false" PreventMorphFile="true" KeepZappedShapes="true"`）、OSP 缺省属性、ESP 单体重编号文件（`hairpin_1.nif` → `hairpin_1` + `GenWeights="false"`）、ESP 双体重文件（`cuirass_1.nif` → `cuirass` + `GenWeights="true"`）。
+- **关联文件**：
+  - [build.zig](build.zig)
+  - [src/common/common.zig](src/common/common.zig)
+  - [src/bodyslide/osp_read.zig](src/bodyslide/osp_read.zig)
+  - [src/discover/mesh_index.zig](src/discover/mesh_index.zig)
+  - [src/discover/osp_index.zig](src/discover/osp_index.zig)
+  - [src/discover/esp_index.zig](src/discover/esp_index.zig)
+  - [src/discover/plan.zig](src/discover/plan.zig)
+  - [src/discover/tests.zig](src/discover/tests.zig)
+  - [src/recipes/naming.zig](src/recipes/naming.zig)
+  - [src/recipes/plan.zig](src/recipes/plan.zig)
+  - [src/converter/output.zig](src/converter/output.zig)
+  - [src/converter/formats/osp.zig](src/converter/formats/osp.zig)
+  - [app/state.zig](app/state.zig)
+
+---
+
 ## 新增条目模板
 
 ```markdown

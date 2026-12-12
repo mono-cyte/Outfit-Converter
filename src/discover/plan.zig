@@ -83,6 +83,7 @@ fn cloneOsp(a: std.mem.Allocator, r: mesh.OspRef) !mesh.OspRef {
         .src_nif = try a.dupe(u8, r.src_nif),
         .output_path = try a.dupe(u8, r.output_path),
         .output_file = try a.dupe(u8, r.output_file),
+        .output_flags = r.output_flags,
         .canonical_path = try a.dupe(u8, r.canonical_path),
         .state = r.state,
     };
@@ -94,6 +95,7 @@ fn cloneEsp(a: std.mem.Allocator, r: mesh.EspRef) !mesh.EspRef {
         .declared_nif = try a.dupe(u8, r.declared_nif),
         .src_nif = if (r.src_nif) |s| try a.dupe(u8, s) else null,
         .canonical_path = try a.dupe(u8, r.canonical_path),
+        .gen_weights = r.gen_weights,
         .state = r.state,
     };
 }
@@ -357,11 +359,25 @@ test "planSources owns references after index destruction and preserves ESP firs
 test "planSources orders OSP before ESP fallback" {
     var index = mesh.MeshIndex.init(std.testing.allocator);
     defer index.deinit();
-    try index.addEsp("esp-first", .{ .plugin = "a", .form_id = 1, .declared_nif = "A.nif", .src_nif = "A.nif", .canonical_path = "A.nif", .state = .present });
-    try index.addOsp("osp-second", .{ .osp_file = "a.osp", .set_name = "Set", .data_folder = "Data", .src_nif = "B.nif", .output_path = "", .output_file = "B.nif", .canonical_path = "B.nif", .state = .present });
-    try index.addEsp("osp-second", .{ .plugin = "a", .form_id = 2, .declared_nif = "B.nif", .src_nif = "B.nif", .canonical_path = "B.nif", .state = .present });
+    try index.addEsp("esp-first", .{ .plugin = "a", .form_id = 1, .declared_nif = "A.nif", .src_nif = "A.nif", .canonical_path = "A.nif", .gen_weights = false, .state = .present });
+    try index.addOsp("osp-second", .{
+        .osp_file = "a.osp",
+        .set_name = "Set",
+        .data_folder = "Data",
+        .src_nif = "B.nif",
+        .output_path = "",
+        .output_file = "B.nif",
+        .output_flags = .{ .gen_weights = false, .prevent_morph_file = true, .keep_zapped_shapes = true },
+        .canonical_path = "B.nif",
+        .state = .present,
+    });
+    try index.addEsp("osp-second", .{ .plugin = "a", .form_id = 2, .declared_nif = "B.nif", .src_nif = "B.nif", .canonical_path = "B.nif", .gen_weights = true, .state = .present });
     var list = try planSources(std.testing.allocator, &index, .{});
     defer list.deinit();
     try std.testing.expectEqualStrings("osp-second", list.sources[0].key);
     try std.testing.expectEqualStrings("esp-first", list.sources[1].key);
+    try std.testing.expect(!list.sources[0].ref.osp.output_flags.gen_weights);
+    try std.testing.expect(list.sources[0].ref.osp.output_flags.prevent_morph_file);
+    try std.testing.expect(list.sources[0].ref.osp.output_flags.keep_zapped_shapes);
+    try std.testing.expect(!list.sources[1].ref.esp.gen_weights);
 }

@@ -40,6 +40,7 @@ pub const OspSliderSet = struct {
     source_file: []const u8, // 不含 .nif
     output_path: []const u8,
     output_file: []const u8,
+    output_flags: common.OutputFileFlags = .{},
     shapes: []const OspShape,
     sliders: []const OspSlider,
     /// 源 OSP 保留的装备 zap + 生成的 HideBody；每个都是带 zap="true" 的普通 Slider。
@@ -176,9 +177,9 @@ fn writeSliderSet(writer: *xml.Writer, set: OspSliderSet) !void {
     try writer.elementEnd();
 
     try writer.elementStart("OutputFile");
-    try writer.attribute("GenWeights", "true");
-    try writer.attribute("PreventMorphFile", "false");
-    try writer.attribute("KeepZappedShapes", "false");
+    try writer.attribute("GenWeights", boolStr(set.output_flags.gen_weights));
+    try writer.attribute("PreventMorphFile", boolStr(set.output_flags.prevent_morph_file));
+    try writer.attribute("KeepZappedShapes", boolStr(set.output_flags.keep_zapped_shapes));
     try writer.text(set.output_file);
     try writer.elementEnd();
 
@@ -195,6 +196,10 @@ fn writeSliderSet(writer: *xml.Writer, set: OspSliderSet) !void {
     for (set.zaps) |z| try writeOspSlider(writer, z);
 
     try writer.elementEnd();
+}
+
+fn boolStr(v: bool) []const u8 {
+    return if (v) "true" else "false";
 }
 
 /// 写一个普通 Slider 或 zap Slider；属性原样写出（zap 与普通滑块共用同一结构）。
@@ -681,4 +686,19 @@ test "buildOspDoc/readSliderSets: 纯内存往返并保留 XML 特殊字符" {
     try std.testing.expectEqualStrings("source.nif", summaries[0].source_file);
     try std.testing.expectEqualStrings("meshes\\outfits", summaries[0].output_path);
     try std.testing.expectEqualStrings("out1", summaries[0].output_file);
+    try std.testing.expectEqual(common.OutputFileFlags{}, summaries[0].output_flags);
+
+    var custom_set = set;
+    custom_set.output_flags = .{
+        .gen_weights = false,
+        .prevent_morph_file = true,
+        .keep_zapped_shapes = true,
+    };
+    const custom_text = try buildOspDoc(arena, custom_set);
+    try std.testing.expect(std.mem.indexOf(u8, custom_text, "GenWeights=\"false\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, custom_text, "PreventMorphFile=\"true\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, custom_text, "KeepZappedShapes=\"true\"") != null);
+    const custom_summaries = try osp_read.readSliderSets(arena, custom_text);
+    try std.testing.expectEqual(@as(usize, 1), custom_summaries.len);
+    try std.testing.expectEqual(custom_set.output_flags, custom_summaries[0].output_flags);
 }

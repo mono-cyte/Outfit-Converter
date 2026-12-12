@@ -41,7 +41,10 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/bodyslide/osp_read.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "xml", .module = xml_dep.module("xml") }},
+        .imports = &.{
+            .{ .name = "xml", .module = xml_dep.module("xml") },
+            .{ .name = "common", .module = common_mod },
+        },
     });
     const ref_catalog_imports = [_]std.Build.Module.Import{
         .{ .name = "xml", .module = xml_dep.module("xml") },
