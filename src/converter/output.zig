@@ -45,7 +45,9 @@ pub const Paths = struct {
             if (c.* == '/') c.* = '\\';
         }
 
-        const fname = try osp.safe(allocator, fpath.baseName(base));
+        // ShapeData 内的工程 NIF/OSD 文件名取自 outfit_name（与原 BodySlide 工程约定一致），
+        // 使共用同一 DataFolder 的多变体可自然共存于单目录内，同时完全不干扰游戏内 <OutputFile>（base）。
+        const fname = try osp.safe(allocator, name);
         errdefer allocator.free(fname);
         const shape_dir = try fpath.pathJoin(allocator, &.{ owned_root, "ShapeData", data_folder });
         errdefer allocator.free(shape_dir);
@@ -336,7 +338,7 @@ test "buildSliderSet: pure assembly preserves shapes, attributes, rows and sourc
     };
     const attrs = [_]osp.Attr{ .{ .key = "small", .value = "25" }, .{ .key = "name", .value = "Size & Fit" }, .{ .key = "invert", .value = "true" } };
     const source_attrs = [_]osp.Attr{ .{ .key = "zap", .value = "true" }, .{ .key = "name", .value = "HideBody" } };
-    const source_rows = [_]osp.OspData{.{ .name = "SourceZap", .target = "Coat", .local = true, .text = "file_name.osd\\SourceZap" }};
+    const source_rows = [_]osp.OspData{.{ .name = "SourceZap", .target = "Coat", .local = true, .text = "Test _ Outfit.osd\\SourceZap" }};
     var project: Project = .{
         .paths = &paths,
         .identity = identity,
@@ -358,7 +360,7 @@ test "buildSliderSet: pure assembly preserves shapes, attributes, rows and sourc
     const expected: osp.OspSliderSet = .{
         .name = "Test & Outfit",
         .data_folder = "Data",
-        .source_file = "file_name",
+        .source_file = "Test _ Outfit",
         .output_path = "Target\\armor",
         .output_file = "file:name",
         .shapes = &.{
@@ -368,7 +370,7 @@ test "buildSliderSet: pure assembly preserves shapes, attributes, rows and sourc
             .{ .target = "Belt", .text = "Belt" },
         },
         .sliders = &.{.{ .attrs = &attrs, .rows = &.{
-            .{ .name = "Local", .target = "Coat", .local = true, .text = "file_name.osd\\Local" },
+            .{ .name = "Local", .target = "Coat", .local = true, .text = "Test _ Outfit.osd\\Local" },
             .{ .name = "External", .target = "Feet", .local = false, .text = "FeetData.osd\\External" },
         } }},
         .zaps = &.{
@@ -380,7 +382,7 @@ test "buildSliderSet: pure assembly preserves shapes, attributes, rows and sourc
                 .{ .key = "big", .value = "100" },
                 .{ .key = "zap", .value = "true" },
                 .{ .key = "hidden", .value = "true" },
-            }, .rows = &.{.{ .name = "GeneratedZap", .target = "Body", .local = true, .text = "file_name.osd\\GeneratedZap" }} },
+            }, .rows = &.{.{ .name = "GeneratedZap", .target = "Body", .local = true, .text = "Test _ Outfit.osd\\GeneratedZap" }} },
         },
     };
     try std.testing.expectEqualStrings(try osp.buildOspDoc(arena, expected), try osp.buildOspDoc(arena, actual));
@@ -432,10 +434,10 @@ test "Paths.plan: no IO dependency and exact normalized output paths" {
     try std.testing.expectEqualStrings("__nonexistent_output_root__", paths.bs_root);
     try std.testing.expectEqualStrings("Test Outfit", paths.name);
     try std.testing.expectEqualStrings("Data", paths.data_folder);
-    try std.testing.expectEqualStrings("file_name", paths.fname);
+    try std.testing.expectEqualStrings("Test Outfit", paths.fname);
     try std.testing.expectEqualStrings("armor\\file:name", paths.base);
     try std.testing.expectEqualStrings("__nonexistent_output_root__\\ShapeData\\Data", paths.shape_dir);
-    try std.testing.expectEqualStrings("__nonexistent_output_root__\\ShapeData\\Data\\file_name.nif", paths.nif_path);
-    try std.testing.expectEqualStrings("__nonexistent_output_root__\\ShapeData\\Data\\file_name.osd", paths.osd_path);
-    try std.testing.expectEqualStrings("file_name.osd", paths.osd_name);
+    try std.testing.expectEqualStrings("__nonexistent_output_root__\\ShapeData\\Data\\Test Outfit.nif", paths.nif_path);
+    try std.testing.expectEqualStrings("__nonexistent_output_root__\\ShapeData\\Data\\Test Outfit.osd", paths.osd_path);
+    try std.testing.expectEqualStrings("Test Outfit.osd", paths.osd_name);
 }

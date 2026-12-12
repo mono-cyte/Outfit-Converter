@@ -78,11 +78,7 @@ pub fn planWork(backing: std.mem.Allocator, sources: []const discover.SourceReco
             .osp => |r| try opts.osp(a, &r),
             .esp => |r| try opts.esp(a, &r),
         };
-        const tag = switch (source.ref) {
-            .osp => |r| r.set_name,
-            .esp => fpath.baseName(id.base),
-        };
-        try b.push(opts, id, source.src_nif, source.source_osp, source.source_set, source.origin, tag);
+        try b.push(opts, id, source.src_nif, source.source_osp, source.source_set, source.origin);
     }
     result.tasks = try b.tasks.toOwnedSlice(a);
     return result;
@@ -91,10 +87,9 @@ pub fn planWork(backing: std.mem.Allocator, sources: []const discover.SourceReco
 const Builder = struct {
     a: std.mem.Allocator,
     tasks: std.ArrayList(WorkItem) = .empty,
-    /// DataFolder（小写）→ 首个占据的 outfit_name；后续重名需追加 " - <set>" 后缀。
-    folder_owner: std.StringHashMapUnmanaged([]const u8) = .empty,
-    /// 输出目录内的 base（小写）→ 已用次数；同名追加 _2、_3。
-    base_used: std.StringHashMapUnmanaged(u32) = .empty,
+    /// 已占用的清洗后工程文件名键（`toLowerAscii(sanitizeAsciiSegment(outfit_name))`），
+    /// 统一保护 `<SliderSet name>`、`.osp`、`.nif` 与 `.osd` 不冲突，不再拆分 DataFolder 或篡改游戏内 `base`。
+    outfit_used: std.StringHashMapUnmanaged(void) = .empty,
 
     fn push(
         self: *Builder,
@@ -104,51 +99,36 @@ const Builder = struct {
         source_osp: ?[]const u8,
         source_set: ?[]const u8,
         origin: []const u8,
-        tag: []const u8,
     ) !void {
         const a = self.a;
 
         const trimmed_outfit = std.mem.trim(u8, id.outfit_name, " \t\r\n");
-        const outfit_name: []const u8 = if (trimmed_outfit.len > 0) try a.dupe(u8, trimmed_outfit) else try a.dupe(u8, "_");
+        const base_outfit = if (trimmed_outfit.len > 0) trimmed_outfit else "_";
 
-        // DataFolder 先按 Windows 安全段名清洗再做重名去重，防止尾随空格/点或非法字符穿透到文件系统。
-        var folder: []const u8 = try fpath.sanitizeSegment(a, id.data_folder);
-        const fkey = try text.toLowerAscii(a, folder);
-        if (self.folder_owner.get(fkey)) |owner| {
-            if (!std.mem.eql(u8, owner, outfit_name)) {
-                const raw_tag = std.mem.trim(u8, tag, " \t\r\n");
-                const suffix = if (raw_tag.len > 0) raw_tag else outfit_name;
-                const combined = try std.fmt.allocPrint(a, "{s} - {s}", .{ folder, suffix });
-                folder = try fpath.sanitizeSegment(a, combined);
-                try self.folder_owner.put(a, try text.toLowerAscii(a, folder), outfit_name);
-            }
-        } else {
-            try self.folder_owner.put(a, fkey, outfit_name);
-        }
+        // 保持作者原有的 DataFolder 归组（仅做 Windows 安全段清洗），不拆目录、不重复拼接前缀。
+        const folder: []const u8 = try fpath.sanitizeSegment(a, id.data_folder);
 
-        const out_dir = try fpath.pathJoin(a, &.{ opts.output.bs_root, "ShapeData", folder });
-
-        // base 冲突：同一输出目录内追加 _2、_3。
-        var base = id.base;
-        const first_key = try joinLower(a, out_dir, base);
-        if (self.base_used.get(first_key)) |_| {
+        // 工程名冲突时递增 _2 / _3（同时唯一化 .osp 与 ShapeData 内的 .nif/.osd，不改动游戏内 base）。
+        var outfit_name: []const u8 = try a.dupe(u8, base_outfit);
+        const first_key = try safeKeyLower(a, outfit_name);
+        if (self.outfit_used.contains(first_key)) {
             var n: u32 = 2;
             while (true) : (n += 1) {
-                const candidate = try std.fmt.allocPrint(a, "{s}_{d}", .{ id.base, n });
-                const ckey = try joinLower(a, out_dir, candidate);
-                if (!self.base_used.contains(ckey)) {
-                    base = candidate;
-                    try self.base_used.put(a, ckey, 1);
+                const candidate = try std.fmt.allocPrint(a, "{s}_{d}", .{ base_outfit, n });
+                const ckey = try safeKeyLower(a, candidate);
+                if (!self.outfit_used.contains(ckey)) {
+                    outfit_name = candidate;
+                    try self.outfit_used.put(a, ckey, {});
                     break;
                 }
             }
         } else {
-            try self.base_used.put(a, first_key, 1);
+            try self.outfit_used.put(a, first_key, {});
         }
 
         try self.tasks.append(a, .{
             .src_nif = try a.dupe(u8, src_nif),
-            .identity = .{ .outfit_name = outfit_name, .data_folder = folder, .base = base },
+            .identity = .{ .outfit_name = outfit_name, .data_folder = folder, .base = id.base },
             .group = try dupeStrList(a, opts.output.group),
             .source_osp = if (source_osp) |p| try a.dupe(u8, p) else null,
             .source_set = if (source_set) |s| try a.dupe(u8, s) else null,
@@ -169,11 +149,11 @@ fn dupeStrList(allocator: std.mem.Allocator, items: []const []const u8) ![]const
     return out;
 }
 
-/// 拼 "{a}\{b}" 并小写化；base_used 的查找 key 需要这一形式。
-fn joinLower(allocator: std.mem.Allocator, a: []const u8, b: []const u8) ![]u8 {
-    const tmp = try std.fmt.allocPrint(allocator, "{s}\\{s}", .{ a, b });
-    defer allocator.free(tmp);
-    return text.toLowerAscii(allocator, tmp);
+/// 工程名对应的大小写不敏感安全文件键（与 `osp.safe` 规则同源）。
+fn safeKeyLower(allocator: std.mem.Allocator, name: []const u8) ![]u8 {
+    const safe_name = try fpath.sanitizeAsciiSegment(allocator, name);
+    defer allocator.free(safe_name);
+    return text.toLowerAscii(allocator, safe_name);
 }
 
 test "toRequest preserves UBE and BA3 request projections and defaults" {
@@ -216,18 +196,18 @@ test "toRequest preserves UBE and BA3 request projections and defaults" {
     try std.testing.expectEqualDeep(ba3_expected, no_project.toRequest(target, .{ .source = .bodyslide_project }));
 }
 
-test "planWork: different outfits sharing a folder get the set suffix" {
+test "planWork: shared DataFolder variants stay in one folder and preserve base" {
     var index = mesh.MeshIndex.init(std.testing.allocator);
     defer index.deinit();
-    for ([_][]const u8{ "First Set", "Second Set" }, [_][]const u8{ "SharedData", "shareddata" }) |set, folder| {
+    for ([_][]const u8{ "Blades armor", "Blades armor (Gold)" }, [_][]const u8{ "Blades armor", "Blades armor" }) |set, folder| {
         try index.addOsp(set, .{
-            .osp_file = "collision.osp",
+            .osp_file = "Blades.osp",
             .set_name = set,
             .data_folder = folder,
             .src_nif = "source.nif",
             .output_path = "meshes/Armor",
-            .output_file = "Armor.nif",
-            .canonical_path = "Armor\\Armor.nif",
+            .output_file = "bladesarmorf",
+            .canonical_path = "Armor\\bladesarmorf",
             .state = .present,
         });
     }
@@ -239,14 +219,14 @@ test "planWork: different outfits sharing a folder get the set suffix" {
     defer list.deinit();
 
     try std.testing.expectEqual(@as(usize, 2), list.tasks.len);
-    try std.testing.expectEqualStrings("First Set", list.tasks[0].identity.outfit_name);
-    try std.testing.expectEqualStrings("SharedData", list.tasks[0].identity.data_folder);
-    try std.testing.expectEqualStrings("Second Set", list.tasks[1].identity.outfit_name);
-    try std.testing.expectEqualStrings("shareddata - Second Set", list.tasks[1].identity.data_folder);
-    for (list.tasks) |task| try std.testing.expectEqualStrings("Armor\\Armor.nif", task.identity.base);
+    try std.testing.expectEqualStrings("Blades armor", list.tasks[0].identity.outfit_name);
+    try std.testing.expectEqualStrings("Blades armor", list.tasks[0].identity.data_folder);
+    try std.testing.expectEqualStrings("Blades armor (Gold)", list.tasks[1].identity.outfit_name);
+    try std.testing.expectEqualStrings("Blades armor", list.tasks[1].identity.data_folder);
+    for (list.tasks) |task| try std.testing.expectEqualStrings("Armor\\bladesarmorf", task.identity.base);
 }
 
-test "planWork: strips trailing spaces/dots from DataFolder and suffix while preserving verbatim source_set" {
+test "planWork: strips trailing spaces/dots from DataFolder and outfit_name while preserving verbatim source_set" {
     var index = mesh.MeshIndex.init(std.testing.allocator);
     defer index.deinit();
     for ([_][]const u8{ "DH 3BA Necromancer Robe", "DH 3BA Necromancer Hood " }) |set| {
@@ -271,19 +251,19 @@ test "planWork: strips trailing spaces/dots from DataFolder and suffix while pre
     try std.testing.expectEqual(@as(usize, 2), list.tasks.len);
     try std.testing.expectEqualStrings("DH 3BA Necromancer Robe", list.tasks[0].identity.data_folder);
     try std.testing.expectEqualStrings("DH 3BA Necromancer Hood", list.tasks[1].identity.outfit_name);
-    try std.testing.expectEqualStrings("DH 3BA Necromancer Robe - DH 3BA Necromancer Hood", list.tasks[1].identity.data_folder);
+    try std.testing.expectEqualStrings("DH 3BA Necromancer Robe", list.tasks[1].identity.data_folder);
     // 源 SliderSet 名保留原样，保证源 OSP zap / override 查找不失配
     try std.testing.expectEqualStrings("DH 3BA Necromancer Hood ", list.tasks[1].source_set.?);
 }
 
-test "planWork: duplicate bases get _2 and _3 within their output folder" {
+test "planWork: duplicate outfit names (including sanitized collisions) get _2 and _3 without mutating base" {
     var index = mesh.MeshIndex.init(std.testing.allocator);
     defer index.deinit();
-    for ([_][]const u8{ "Shared", "shared", "Shared", "Other" }) |folder| {
+    for ([_][]const u8{ "Same:Outfit", "same*outfit", "Same_Outfit", "Other" }) |set| {
         try index.addOsp("same-key", .{
             .osp_file = "duplicates.osp",
-            .set_name = "Same Outfit",
-            .data_folder = folder,
+            .set_name = set,
+            .data_folder = "Shared",
             .src_nif = "source.nif",
             .output_path = "meshes/Armor",
             .output_file = "Armor.nif",
@@ -299,11 +279,11 @@ test "planWork: duplicate bases get _2 and _3 within their output folder" {
     defer list.deinit();
 
     try std.testing.expectEqual(@as(usize, 4), list.tasks.len);
-    const bases = [_][]const u8{ "Armor\\Armor.nif", "Armor\\Armor.nif_2", "Armor\\Armor.nif_3", "Armor\\Armor.nif" };
-    const folders = [_][]const u8{ "Shared", "shared", "Shared", "Other" };
-    for (list.tasks, bases, folders) |task, base, folder| {
-        try std.testing.expectEqualStrings(base, task.identity.base);
-        try std.testing.expectEqualStrings(folder, task.identity.data_folder);
+    const outfits = [_][]const u8{ "Same:Outfit", "same*outfit_2", "Same_Outfit_3", "Other" };
+    for (list.tasks, outfits) |task, outfit| {
+        try std.testing.expectEqualStrings(outfit, task.identity.outfit_name);
+        try std.testing.expectEqualStrings("Shared", task.identity.data_folder);
+        try std.testing.expectEqualStrings("Armor\\Armor.nif", task.identity.base);
     }
 }
 

@@ -48,18 +48,9 @@ pub const OspSliderSet = struct {
 
 // ------------------------------------------------------------------ 路径/名称
 
-/// 对应 BodySlide 文件名清洗：非白名单字符替换为 `_`，再经 `fpath.finalizeSegment`
-/// 剥离首尾空白、尾部空格与 `.` 并拦截 Windows 保留名，保证产出文件名在 Win32/NTFS 下合法。
+/// 对应 BodySlide 文件名清洗，直接复用 `foundation.path.sanitizeAsciiSegment` 唯一实现。
 pub fn safe(allocator: std.mem.Allocator, s: []const u8) ![]u8 {
-    const tmp = try allocator.alloc(u8, s.len);
-    defer allocator.free(tmp);
-    for (s, 0..) |c, i| {
-        tmp[i] = switch (c) {
-            'A'...'Z', 'a'...'z', '0'...'9', ' ', '_', '-', '[', ']', '(', ')', '.' => c,
-            else => '_',
-        };
-    }
-    return fpath.finalizeSegment(allocator, tmp);
+    return fpath.sanitizeAsciiSegment(allocator, s);
 }
 
 /// 按 key 查找属性值（区分大小写），找不到返回 null。
