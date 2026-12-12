@@ -9,6 +9,7 @@ const foundation = @import("foundation");
 const fs = foundation.fs;
 const fpath = foundation.path;
 const log = foundation.log;
+const re = foundation.regex;
 const mesh = @import("mesh_index.zig");
 const flate = std.compress.flate;
 
@@ -19,6 +20,8 @@ pub const EspScope = enum { armor, all_armor_addons };
 const LOCAL_FLAG_COMPRESSED: u32 = 0x00040000;
 /// ARMO record flags bit 2：标记为"不可玩"（NPC-only），默认跳过。
 const ARMO_NON_PLAYABLE: u32 = 0x4;
+/// ARMA `DNAM` 字节 2/3 的体重滑块标志位（Skyrim SE/LE：`0x02` = Enabled，`0x00` = Disabled）。
+const ARMA_WEIGHT_SLIDER_ENABLED: u8 = 0x02;
 
 /// 头部件槽位；slots 非空且全部命中时整条跳过。
 const head_slots = [_]u16{ 30, 31, 41, 42, 43, 130, 131, 141, 142, 143 };
@@ -80,6 +83,7 @@ pub fn parsePlugin(
             .declared_nif = arma.declared_nif,
             .src_nif = src_nif,
             .canonical_path = canonical_path,
+            .gen_weights = arma.gen_weights,
             .state = if (src_nif != null) .present else .missing,
         });
     }
@@ -94,6 +98,7 @@ const ArmaRec = struct {
     form_id: u32,
     slots: ?[]const u16,
     declared_nif: []const u8,
+    gen_weights: bool,
 };
 
 /// 单遍插件解析器：walk 顶层组→handleRecord 每个顶层记录→armas 列表收集完成后，
@@ -184,10 +189,11 @@ const Parser = struct {
         }
     }
 
-    /// 收集一条 ARMA 的 BOD2|BODT 槽位 / MOD3（仅女性模型）；无 MOD3 或空路径则跳过。
+    /// 收集一条 ARMA 的 BOD2|BODT 槽位 / DNAM 女性体重开关 / MOD3（仅女性模型）；无 MOD3 或空路径则跳过。
     fn addArma(self: *Parser, data: []const u8, form_id: u32) !void {
         var bod2: ?u32 = null;
         var bodt: ?u32 = null;
+        var dnam_female_weight: ?bool = null;
         var mod3: ?[]const u8 = null;
 
         var it = SubIter{ .data = data };
@@ -196,6 +202,8 @@ const Parser = struct {
                 if (sub.data.len >= 4) bod2 = readIntAt(u32, sub.data, 0);
             } else if (std.mem.eql(u8, sub.sig, "BODT")) {
                 if (sub.data.len >= 4) bodt = readIntAt(u32, sub.data, 0);
+            } else if (std.mem.eql(u8, sub.sig, "DNAM")) {
+                if (sub.data.len >= 4) dnam_female_weight = (sub.data[3] & ARMA_WEIGHT_SLIDER_ENABLED) != 0;
             } else if (std.mem.eql(u8, sub.sig, "MOD3")) {
                 mod3 = try dupeZ(self.allocator, sub.data);
             }
@@ -215,6 +223,7 @@ const Parser = struct {
             .form_id = form_id,
             .slots = slots,
             .declared_nif = nif,
+            .gen_weights = dnam_female_weight orelse hasWeightSuffix(nif),
         });
     }
 
@@ -391,3 +400,73 @@ fn resolveCaseInsensitive(
 }
 
 const fileExists = fs.fileExists;
+
+/// 缺少 `DNAM` 子记录时的兜底判定：文件名是否带 `_0.nif` / `_1.nif` 体重后缀。
+fn hasWeightSuffix(path: []const u8) bool {
+    return re.isMatchIgnoreCase("_[01]\\.nif$", fpath.baseName(path)) catch false;
+}
+
+fn appendTestSub(buf: *std.ArrayList(u8), a: std.mem.Allocator, sig: *const [4]u8, payload: []const u8) !void {
+    try buf.appendSlice(a, sig);
+    var sz: [2]u8 = undefined;
+    std.mem.writeInt(u16, &sz, @intCast(payload.len), .little);
+    try buf.appendSlice(a, &sz);
+    try buf.appendSlice(a, payload);
+}
+
+fn appendTestRec(buf: *std.ArrayList(u8), a: std.mem.Allocator, sig: *const [4]u8, form_id: u32, payload: []const u8) !void {
+    try buf.appendSlice(a, sig);
+    var hdr: [20]u8 = @splat(0);
+    std.mem.writeInt(u32, hdr[0..4], @intCast(payload.len), .little);
+    std.mem.writeInt(u32, hdr[8..12], form_id, .little);
+    try buf.appendSlice(a, &hdr);
+    try buf.appendSlice(a, payload);
+}
+
+test "esp_index.parsePlugin: reads ARMA DNAM female weight flag and falls back to suffix" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+
+    var esp: std.ArrayList(u8) = .empty;
+    try appendTestRec(&esp, a, "TES4", 0, &.{});
+
+    const Case = struct {
+        form_id: u32,
+        dnam_female: ?u8,
+        mod3: []const u8,
+        expected_gen_weights: bool,
+    };
+    const cases = [_]Case{
+        // DNAM[3] = 0x00 -> single-weight even if filename ends with _1.nif (respects author/engine)
+        .{ .form_id = 1, .dnam_female = 0x00, .mod3 = "Armor\\Acc\\hairpin.nif\x00", .expected_gen_weights = false },
+        .{ .form_id = 2, .dnam_female = 0x00, .mod3 = "Armor\\Acc\\hairpin_1.nif\x00", .expected_gen_weights = false },
+        // DNAM[3] = 0x02 -> dual-weight
+        .{ .form_id = 3, .dnam_female = 0x02, .mod3 = "Armor\\Dress\\dress_1.nif\x00", .expected_gen_weights = true },
+        // Missing DNAM -> falls back to _0/_1 suffix
+        .{ .form_id = 4, .dnam_female = null, .mod3 = "Armor\\Legacy\\legacy_1.nif\x00", .expected_gen_weights = true },
+        .{ .form_id = 5, .dnam_female = null, .mod3 = "Armor\\Legacy\\static.nif\x00", .expected_gen_weights = false },
+    };
+
+    for (cases) |c| {
+        var arma_sub: std.ArrayList(u8) = .empty;
+        // BOD2 slot 32 (body, bit 2 = 0x4) so it is not skipped as head-only.
+        var bod2: [8]u8 = @splat(0);
+        std.mem.writeInt(u32, bod2[0..4], 0x4, .little);
+        try appendTestSub(&arma_sub, a, "BOD2", &bod2);
+        if (c.dnam_female) |f| {
+            var dnam: [12]u8 = @splat(0);
+            dnam[2] = 0x02; // male enabled: must not affect female weight flag
+            dnam[3] = f;
+            try appendTestSub(&arma_sub, a, "DNAM", &dnam);
+        }
+        try appendTestSub(&arma_sub, a, "MOD3", c.mod3);
+        try appendTestRec(&esp, a, "ARMA", c.form_id, arma_sub.items);
+    }
+
+    const refs = try parsePlugin(a, std.testing.io, "__nonexistent__", "Test.esp", esp.items, .all_armor_addons);
+    try std.testing.expectEqual(cases.len, refs.len);
+    for (cases, refs) |c, r| {
+        try std.testing.expectEqual(c.expected_gen_weights, r.gen_weights);
+    }
+}

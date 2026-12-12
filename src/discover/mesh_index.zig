@@ -7,6 +7,7 @@
 //! 调用方只能通过 `MeshIndex.deinit()` 一次性释放，不得单独 free 内部切片。
 
 const std = @import("std");
+const common = @import("common");
 const re = @import("foundation").regex;
 const path_transform = @import("path_transform.zig");
 
@@ -26,6 +27,7 @@ pub const OspRef = struct {
     src_nif: []const u8,
     output_path: []const u8,
     output_file: []const u8,
+    output_flags: common.OutputFileFlags = .{},
     state: RefState,
     /// 词法规范化后的 `OutputPath\OutputFile`，策略输入与过滤的唯一路径来源。
     canonical_path: []const u8,
@@ -40,6 +42,8 @@ pub const EspRef = struct {
     src_nif: ?[]const u8,
     /// 词法规范化后的 `declared_nif`，策略输入与过滤的唯一路径来源。
     canonical_path: []const u8,
+    /// ARMA 女性体重滑块开关（优先来自 `DNAM[3] & 0x02`，缺 `DNAM` 时回落文件名 `_0`/`_1` 后缀）。
+    gen_weights: bool = true,
     state: RefState,
 };
 

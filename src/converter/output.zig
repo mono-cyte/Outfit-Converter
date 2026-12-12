@@ -230,6 +230,7 @@ pub fn buildSliderSet(arena: std.mem.Allocator, project: Project) !osp.OspSlider
         .source_file = paths.fname,
         .output_path = output_path,
         .output_file = fpath.baseName(paths.base),
+        .output_flags = project.identity.flags,
         .shapes = shapes,
         .sliders = sliders_out,
         .zaps = zap_sliders.items,
@@ -405,6 +406,14 @@ test "buildSliderSet: pure assembly preserves shapes, attributes, rows and sourc
         try std.testing.expectEqualStrings(expected_attr.key, actual_attr.key);
         try std.testing.expectEqualStrings(expected_attr.value, actual_attr.value);
     }
+
+    project.identity.flags = .{
+        .gen_weights = false,
+        .prevent_morph_file = true,
+        .keep_zapped_shapes = true,
+    };
+    const custom_flags = try buildSliderSet(arena, project);
+    try std.testing.expectEqual(project.identity.flags, custom_flags.output_flags);
 }
 
 test "generatedZapName: 源 zap 与 UBE 滑块重名时稳定递增" {

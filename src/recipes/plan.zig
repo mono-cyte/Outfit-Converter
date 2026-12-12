@@ -128,7 +128,12 @@ const Builder = struct {
 
         try self.tasks.append(a, .{
             .src_nif = try a.dupe(u8, src_nif),
-            .identity = .{ .outfit_name = outfit_name, .data_folder = folder, .base = id.base },
+            .identity = .{
+                .outfit_name = outfit_name,
+                .data_folder = folder,
+                .base = id.base,
+                .flags = id.flags,
+            },
             .group = try dupeStrList(a, opts.output.group),
             .source_osp = if (source_osp) |p| try a.dupe(u8, p) else null,
             .source_set = if (source_set) |s| try a.dupe(u8, s) else null,
@@ -310,4 +315,47 @@ test "planWork owns source metadata and output group after sources destruction" 
     try std.testing.expectEqualStrings("Data", task.identity.data_folder);
     try std.testing.expectEqualStrings("B.nif", task.identity.base);
     try std.testing.expectEqualStrings("Group", task.group[0]);
+}
+
+test "planWork preserves OutputFileFlags across OSP and ESP items" {
+    var index = mesh.MeshIndex.init(std.testing.allocator);
+    defer index.deinit();
+    try index.addOsp("hairpin", .{
+        .osp_file = "acc.osp",
+        .set_name = "Hairpin",
+        .data_folder = "Acc",
+        .src_nif = "hairpin.nif",
+        .output_path = "meshes\\Armor\\Acc",
+        .output_file = "hairpin",
+        .output_flags = .{ .gen_weights = false, .prevent_morph_file = true, .keep_zapped_shapes = true },
+        .canonical_path = "Armor\\Acc\\hairpin",
+        .state = .present,
+    });
+    try index.addEsp("esp-ribbon", .{
+        .plugin = "Acc.esp",
+        .form_id = 1,
+        .declared_nif = "meshes\\Armor\\Acc\\ribbon.nif",
+        .src_nif = "mod\\meshes\\Armor\\Acc\\ribbon.nif",
+        .canonical_path = "Armor\\Acc\\ribbon.nif",
+        .gen_weights = false,
+        .state = .present,
+    });
+    var sources = try discover.planSources(std.testing.allocator, &index, .{});
+    defer sources.deinit();
+    var list = try planWork(std.testing.allocator, sources.sources, .{
+        .output = .{ .bs_root = "out", .group = &.{} },
+    });
+    defer list.deinit();
+
+    try std.testing.expectEqual(@as(usize, 2), list.tasks.len);
+    try std.testing.expect(!list.tasks[0].identity.flags.gen_weights);
+    try std.testing.expect(list.tasks[0].identity.flags.prevent_morph_file);
+    try std.testing.expect(list.tasks[0].identity.flags.keep_zapped_shapes);
+    try std.testing.expect(!list.tasks[1].identity.flags.gen_weights);
+    try std.testing.expect(!list.tasks[1].identity.flags.prevent_morph_file);
+    try std.testing.expect(!list.tasks[1].identity.flags.keep_zapped_shapes);
+}
+
+test {
+    _ = naming;
 }

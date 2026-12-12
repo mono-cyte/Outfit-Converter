@@ -80,6 +80,7 @@ pub fn parseText(
             .src_nif = src_nif,
             .output_path = set.output_path,
             .output_file = set.output_file,
+            .output_flags = set.output_flags,
             .state = if (fileExists(io, src_nif)) .present else .missing,
             .canonical_path = canonical_path,
         });
@@ -88,3 +89,29 @@ pub fn parseText(
 }
 
 const fileExists = fs.fileExists;
+
+test "osp_index.parseText: propagates OutputFileFlags verbatim" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+
+    const doc =
+        \\<?xml version="1.0" encoding="UTF-8"?>
+        \\<SliderSetInfo version="1">
+        \\    <SliderSet name="Hairpin">
+        \\        <DataFolder>Hairpin</DataFolder>
+        \\        <SourceFile>hairpin.nif</SourceFile>
+        \\        <OutputPath>meshes\Armor\Acc</OutputPath>
+        \\        <OutputFile GenWeights="false" PreventMorphFile="true" KeepZappedShapes="true">hairpin_1</OutputFile>
+        \\    </SliderSet>
+        \\</SliderSetInfo>
+    ;
+
+    const refs = try parseText(a, std.testing.io, "acc.osp", doc, "__nonexistent__");
+    try std.testing.expectEqual(@as(usize, 1), refs.len);
+    try std.testing.expectEqual(common.OutputFileFlags{
+        .gen_weights = false,
+        .prevent_morph_file = true,
+        .keep_zapped_shapes = true,
+    }, refs[0].output_flags);
+}
