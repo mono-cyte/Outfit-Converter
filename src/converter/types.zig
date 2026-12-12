@@ -27,6 +27,9 @@ pub const Meta = struct {
     is_virtual: bool,
     /// 物理碰撞标识：名字含 Collision 或为 bhk 代理，不参与丝袜判定。
     is_collision: bool,
+    /// 形状顶点的 Z 坐标范围（空形状为 NaN），用于无分区或错标分区时的脚部几何识别。
+    min_z: f64 = std.math.nan(f64),
+    max_z: f64 = std.math.nan(f64),
 };
 
 /// 工程 NIF 中一个待贴合形状的运行期记录。
@@ -65,6 +68,59 @@ pub const EmbeddedBody = struct {
     E_rest: [][3]f64,
     E_feet_tris: [][3]u32,
     E_tris: [][3]u32,
+};
+
+/// 单只鞋（左或右）在 XY 平面上的有界相似变换（Δz 恒为 0，保鞋底贴地、鞋跟垂直）。
+pub const SideTransform = struct {
+    pivot: [2]f64 = .{ 0, 0 },
+    yaw_rad: f64 = 0,
+    scale: f64 = 1.0,
+    tx: f64 = 0,
+    ty: f64 = 0,
+
+    pub const identity: SideTransform = .{};
+
+    pub fn apply(self: SideTransform, p: [3]f64) [3]f64 {
+        const c = @cos(self.yaw_rad) * self.scale;
+        const s = @sin(self.yaw_rad) * self.scale;
+        const dx = p[0] - self.pivot[0];
+        const dy = p[1] - self.pivot[1];
+        return .{
+            self.pivot[0] + c * dx + s * dy + self.tx,
+            self.pivot[1] - s * dx + c * dy + self.ty,
+            p[2],
+        };
+    }
+
+    pub fn delta(self: SideTransform, p: [3]f64) [3]f64 {
+        const q = self.apply(p);
+        return .{ q[0] - p[0], q[1] - p[1], 0 };
+    }
+
+    pub fn isIdentity(self: SideTransform) bool {
+        return @abs(self.yaw_rad) < 1e-6 and @abs(self.scale - 1.0) < 1e-6 and
+            @abs(self.tx) < 1e-6 and @abs(self.ty) < 1e-6;
+    }
+};
+
+/// 左右鞋独立的 2D-XY 对齐变换：将源脚 `E_feet` 对齐至摆姿后的输出脚。
+pub const ShoeAlign = struct {
+    left: SideTransform = .identity,
+    right: SideTransform = .identity,
+
+    pub const identity: ShoeAlign = .{};
+
+    pub fn apply(self: ShoeAlign, p: [3]f64) [3]f64 {
+        return if (p[0] >= 0) self.left.apply(p) else self.right.apply(p);
+    }
+
+    pub fn delta(self: ShoeAlign, p: [3]f64) [3]f64 {
+        return if (p[0] >= 0) self.left.delta(p) else self.right.delta(p);
+    }
+
+    pub fn isIdentity(self: ShoeAlign) bool {
+        return self.left.isIdentity() and self.right.isIdentity();
+    }
 };
 
 /// 按形状名查找贴合后的点集；返回借用切片，找不到返回 null。

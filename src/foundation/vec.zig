@@ -99,6 +99,13 @@ pub fn minZ(points: []const [3]f64) f64 {
     return m;
 }
 
+/// 点集的最大 z 值。前置条件：`points` 非空。
+pub fn maxZ(points: []const [3]f64) f64 {
+    var m = points[0][2];
+    for (points[1..]) |p| m = @max(m, p[2]);
+    return m;
+}
+
 /// f64 切片的均值；空切片返回 0。
 pub fn meanF64(values: []const f64) f64 {
     if (values.len == 0) return 0;

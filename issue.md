@@ -14,6 +14,8 @@
 | [ISSUE-004](#issue-004) | 待评估（Backlog） | `fitting` / `geometry` | 0% 静息态转换阶段未对 `visible` 可见身体局部凸出做主动 anti-clip，存在与 `ref` 差值相关的潜在静息残留穿模 | 跨 `Uni` / `Release` 差异区域 |
 | [ISSUE-005](#issue-005) | 已修复（待目视复核） | `source_zap` | 源身体 zap 迁移忽略 OSD 零位移记录，导致胸口、颈根、锁骨与上臂/腹部大面积身体被误隐藏 | `DH 3BA Iron armor`（`HTop` / `HLegs`） |
 | [ISSUE-006](#issue-006) | 已修复（待目视复核） | `ube/model` / `geometry` / `fitting` | 胸甲平台在乳房上方胸壁与矢状面交线附近产生突兀微突起，未按参考体 `Uni_All` 保号调和 | `DH 3BA Dwarven armor`、`ahz - Wayward Knight Armor`、`DH 3BA Iron armor` 等跨乳沟胸甲 |
+| [ISSUE-007](#issue-007) | 已修复（待目视复核） | `detectors/foot` / `detectors/shoe` / `algos/field` | 部分高跟脚鞋转换后鞋偏内旋、脚偏外旋，脚外侧（小趾/第五跖骨侧）穿出鞋带与鞋面；高筒/过膝靴被全形状中位数过滤误跳过 | `BDOR Kharoxia Shoes 3BA`、`BDOR Ynixtra Shoes 3BA` |
+| [ISSUE-008](#issue-008) | 已修复（待目视复核） | `stages/source` / `stages/zap` / `types` | `NiSkinInstance`（无 BSDismember 分区）源高跟鞋的 `Feet` 因复用 `femalebody` 贴图被误判为 `body`，导致高跟被压平且未嫁接 `Feet`（仅剩 `BaseShape` 脚踝一环） | `BDOR Coco Shoes`、`BDOR Sephia Shoes` |
 
 ---
 
@@ -164,6 +166,130 @@
   - [src/recipes/ube/model.zig](src/recipes/ube/model.zig)
   - [src/converter/algos/geometry.zig](src/converter/algos/geometry.zig)
   - [src/converter/algos/fitting.zig](src/converter/algos/fitting.zig)
+
+---
+
+### ISSUE-007
+- **标题**：部分高跟鞋转换后鞋内旋而脚外旋，脚外侧对鞋面/绑带穿模
+- **状态**：已修复（已通过单测、Python 绑定与 `BDOR Kharoxia Shoes 3BA` 真机 3D 定量回归，待 Outfit Studio / BodySlide 目视复核）
+- **涉及资产与复现条件**：
+  - Mod / Outfit / Shape：`BDOR 2024 - The Complete Collection` → `BDOR Kharoxia Shoes 3BA`（`Shoes` / `ShoesFur` / `ShoesLeather` / `ShoesMetal` / `Feet`）与 `BDOR Ynixtra Shoes 3BA`（`ShoesGold` / `ShoesSteel` / `Feet`，均已拆分至 `example/test-cases/mods/`）
+  - 配置与预设：0% 静息态与 100% 预设下均稳定复现
+- **现象**：
+  - 俯视与外侧视角下，鞋相对脚明显偏内旋（脚偏外旋），内侧鞋底空出一大截（`1.1 ~ 1.7 u`），脚外侧（小趾及第五跖骨外缘）穿透黑色鞋带与鞋面（`+0.18 ~ +0.89 u`）。
+- **设计约束（用户确认）**：
+  - 脚部网格细节极其精密、轻微形变即明显露馅，**脚必须保持只读/仅走官方纯高跟 morph，不得对脚做逐点变形或扭转**；应通过调整鞋使鞋正确包裹脚。
+- **根因（真机定量实测确认）**：
+  1. **源脚钉零导致鞋停留在 3BA 内旋/窄站距原位，未对齐摆姿后的 UBE 脚（[field.zig](src/converter/algos/field.zig)、[geometry_stage.zig](src/converter/stages/geometry_stage.zig)）**：
+     - [field.zig](src/converter/algos/field.zig) 在 `fitting` 前把源内嵌脚 `E_feet` 钉死为 `disp = (0, 0, 0)`，强行把鞋固定在 3BA 源脚原位；
+     - 实测 `BDOR Kharoxia Shoes 3BA` 左脚（`x > 0`）：源 `E_feet` 前掌 `|x| = [10.97, 18.07]`（中线 `14.52`，`PCA_xy yaw_out = +17.06°`），而摆姿后的 `UBE Feet (h=0.88)` 前掌 `|x| = [11.71, 18.95]`（中线 `15.33`，`PCA_xy yaw_out = +23.38°`），从脚跟到脚尖中线相对源脚线性外移 `0.00 -> +1.35 u`，导致 `6,598 / 8,837`（75%）脚顶点落在源脚外部（最大 `1.271 u`）；
+     - 同时 `geometry_stage.zig` 中 `foot.pose` 排在 `Field` 与 `fitting.fit` 之后，贴合阶段根本不知道摆姿后的 UBE 脚位姿。
+  2. **高跟单滑块足长偏差（[foot.zig](src/converter/detectors/foot.zig)、[ube/refs.zig](src/recipes/ube/refs.zig)）**：
+     - 仅搜索单条 `HiHeelz_CBBE` 时，脚尖 `maxY = 4.72` 比源脚 `3.70` 长出 `+1.02 u`（平均距离 `0.538`）；UBE 官方 `Release Feet.osd` 内置配对的 `HiHeelz_CBBE_to_UBE` 未纳入拟合。
+  3. **鞋侧清障未剔除反向鞋底/内衬面与远距露空，且全形状中位数过滤漏判高筒/过膝靴（[shoe.zig](src/converter/detectors/shoe.zig)）**：
+     - `detectPenetration` 未检查鞋面法线与脚法线同向（`dot(n_foot, n_shoe) > 0`）也未限制投影距离，导致踩在鞋底顶面的脚底与凉鞋露空脚面产生大量误判；
+     - `detectCombinedPenetration` 用**全形状**顶点到脚的中位距离 `<= 3.0 u` 筛选包脚鞋面：对于过膝/大腿高筒靴（如 `BDOR Ynixtra Shoes 3BA` `Z ∈ [-8.21, 47.94]`，67% 顶点在小腿/大腿上，全形状中位数高达 `17.13 u`；`Kharoxia` 主鞋壳 `Shoes` 亦被跳过），整件高筒靴被直接判成 `shapes = 0` 跳过清障，导致 UBE 脚外侧局部较 3BA 偏丰满的 `+0.11 ~ +0.33 u` 穿模原封不动残留。
+  4. **仅 output 脚滑块未采样摆姿脚面（[slider.zig](src/converter/algos/slider.zig)）**：
+     - `appendVisibleFallbackRows` 对仅存在于 `Release Feet.osd` 的滑块（如 `ToesRotation*` / `ToesUp*`）直接用平脚 `geom.visible` 投影，未复用脚区 `foot_projection` 混合。
+- **修复方案**：
+  1. **路线级官方高跟配置聚合（[route.zig](src/converter/route.zig)、[bundle.zig](src/converter/bundle.zig)、[pipeline.zig](src/converter/pipeline.zig)、[ube/refs.zig](src/recipes/ube/refs.zig)）**：将平行字段收敛为单一值对象 `route.HeelSpec { primary, adjust }`（UBE 路线声明 `HiHeelz_CBBE` + `HiHeelz_CBBE_to_UBE`，其余路线保持 `null`）；[foot.zig](src/converter/detectors/foot.zig) 通过 `loadHeelBasis` 统一加载并在 `h >= 0.5` 时自动评估 `adjust ∈ {0, 0.5, 1.0}`（平脚 `h = 0` 强制 `adjust = 0`），脚部 100% 保持纯官方 morph、零逐点变形。
+  2. **前置脚部摆姿 + 左右独立 2D-XY 鞋体对齐（[types.zig](src/converter/types.zig)、[foot.zig](src/converter/detectors/foot.zig)、[geometry_stage.zig](src/converter/stages/geometry_stage.zig)、[field.zig](src/converter/algos/field.zig)、[fitting.zig](src/converter/algos/fitting.zig)）**：
+     - 将 `foot.process`（合并为 `ProcessInput` 单一入参）前移至 `Field.initFromEmbedded` 之前；
+     - 在 [foot.zig](src/converter/detectors/foot.zig) 新增单遍单调收敛的 `fitShoeAlignment`：排除顶部 20% 脚踝环后，左右脚各自独立求解 `E_feet → posed UBE Feet` 闭式 2D-XY Procrustes ICP（`Δz = 0` 保地平与鞋跟垂直、`|yaw| <= 12°`、`scale ∈ [1.0, 1.08]` 仅单向微放绝不缩小、`|t| <= 3.0 u`），并彻底删除旧 `buildCorrection` 解耦 `foot.zig ↔ shoe.zig`；
+     - 将 `shoe_align.delta(E_feet)` 替代 `zeros` 写入 `Field`，并在 `fitting.processField` 对 `z <= foot_region_z` 严格施加精确 2D-XY 变换（保住探出脚底的高跟鞋跟块与尖头不变形），在 `[foot_z, foot_z + 4.0]` 脚踝过渡带平滑衔接到小腿位移场。
+  3. **鞋侧清障深度驱动重构、高筒靴脚区子集筛选与脚区滑块统一（[shoe.zig](src/converter/detectors/shoe.zig)、[slider.zig](src/converter/algos/slider.zig)）**：
+     - `shoe.detectCombinedPenetration` 改为按**脚区近邻子集**（`dist <= MAX_MEDIAN_DIST` 且顶点数 `>= MIN_SHAPE_VERTS`）筛选包脚形状，彻底修复过膝/高筒靴因小腿顶点拉高全局中位数被整件漏判的缺陷；
+     - `shoe.detectPenetration` 增加同向法线判定 `dot(n_foot, n_shoe) > 0` 与近距上限 `MAX_PEN_DIST = 1.5 u`，保留真实穿入深度 `depth[i]`，替代盲推 `INFLATE = 0.5` 为按实际穿入量 `min(depth + 0.15, 0.80)` 局部外推（衰减半径收紧至 `1.0..2.5 u`），并直接复用 `fitted.masks` 与加入每轮单调回滚保护（未降低真穿模即回滚停步）；
+     - `slider.zig` 提取共享 `buildFootField` / `blendFootField`，使 `appendVisibleFallbackRows` 与 `appendSliderRows` 统一在脚区采样摆姿脚面。
+- **验证记录**：
+  - `zig build check --summary all`：24/24 步、84/84 单元测试全通过（含 `fmt-check` 与新增 `foot.fitShoeAlignment` 单测，并已将 `detectors/foot.zig` 正式登记至 [src/converter/tests.zig](src/converter/tests.zig)）。
+  - `tests/python/check_bindings.py`：7/7 全部通过。
+  - `BDOR Kharoxia Shoes 3BA`（`ReleaseFast`，`fix_clipping = 50`）：
+    - 脚部拟合：`h=0.88 -> h=1.00 + adjust=1.00`，平均距离 `0.538 -> 0.379`（-29.6%），脚尖 `maxY 4.72 -> 3.70`；
+    - 鞋体对齐：`L(yaw=+3.20°, s=1.014, t=(+0.66, -0.05))`、`R(yaw=+3.17°, s=1.016, t=(-0.58, -0.05))`，`Δz = 0`，`hidden Feet = 0/8837`；
+    - 命中形状 `1 -> 2`（主鞋壳 `Shoes` + `ShoesLeather` 均被正确识别），左脚全区间（`Y ∈ [-11, +5)`）外侧穿模全部归零（`-0.64 ~ -2.56 u`）。
+  - `BDOR Ynixtra Shoes 3BA`（`ReleaseFast`，`fix_clipping = 50`）：
+    - 命中形状 `0 -> 2`（`ShoesGold` + `ShoesSteel` 过膝长靴同步清障，两层外缘 `19.54 / 19.55` 严格贴合同步）；
+    - 左脚外侧穿模由 `Y=[-7,-5) +0.33`、`[-5,-3) +0.11`、`[-1,1) +0.20` 全部清零，全足长区间外侧净距 `-0.43 ~ -1.39 u`、内侧 `-0.71 ~ -1.23 u`。
+- **关联文件**：
+  - [src/converter/types.zig](src/converter/types.zig)
+  - [src/converter/route.zig](src/converter/route.zig)
+  - [src/converter/bundle.zig](src/converter/bundle.zig)
+  - [src/converter/pipeline.zig](src/converter/pipeline.zig)
+  - [src/converter/stages/geometry_stage.zig](src/converter/stages/geometry_stage.zig)
+  - [src/converter/algos/field.zig](src/converter/algos/field.zig)
+  - [src/converter/algos/fitting.zig](src/converter/algos/fitting.zig)
+  - [src/converter/algos/slider.zig](src/converter/algos/slider.zig)
+  - [src/converter/detectors/foot.zig](src/converter/detectors/foot.zig)
+  - [src/converter/detectors/shoe.zig](src/converter/detectors/shoe.zig)
+  - [src/recipes/ube/refs.zig](src/recipes/ube/refs.zig)
+  - [src/converter/tests.zig](src/converter/tests.zig)
+
+---
+
+### ISSUE-008
+- **标题**：`NiSkinInstance`（无 BSDismember 分区）源高跟鞋被误判为 `body`，导致高跟异常压平与脚部未嫁接（仅剩脚踝一环）
+- **状态**：已修复（已通过单测、Python 绑定与全量 9 套真机资产回归，待 BodySlide / Outfit Studio 目视复核）
+- **涉及资产与复现条件**：
+  - Mod / Outfit / Shape：`BDOR 2024 - The Complete Collection` → `BDOR Coco Shoes`（`Shoes` / `Feet`）与 `BDOR Sephia Shoes`（`Shoes` / `ShoesDec` / `Feet`，均已拆分至 `example/test-cases/mods/`）
+  - 复现条件：源 NIF 仅使用 `NiSkinInstance`（无 `BSDismemberSkinInstance`），且 `Feet` 复用 `textures\actors\character\female\femalebody_1.dds`。
+- **现象**：
+  - `BDOR Coco Shoes`：高跟鞋被明显拉平，并误触发无脚丝袜路径（`NOHEEL SLIDER`）；
+  - `BDOR Sephia Shoes`：全脚渲染缺失，仅脚踝切口处剩下一环皮肤（实际为被隐藏 `28,476 / 29,298` 顶点后的 `BaseShape` 脚踝边缘）。
+- **根因**：
+  1. [source.zig](src/converter/stages/source.zig) 的 `selectBodyShapes` 在无分区兜底时仅检查贴图关键字，遇到复用 `femalebody_1.dds` 的 `Feet` 误判为 `roles = [.body]`，使 `resolveBody` 嫁接了 `BaseShape` 而非 `Feet`；
+  2. `splitEmbeddedBody` 仅靠 `partitions` 是否含 `37` 划分 `E_feet`，无分区时把整双高跟 `Feet` 塞入 `E_rest`，导致 `Field.initFromEmbedded` 将其按平脚参考体拉平；
+  3. [zap.zig](src/converter/stages/zap.zig) 收集 `old_parts` 亦仅查 `BSDismember` 分区号，无分区 `Feet` / `Hands` 会漏匹配旧部件。
+- **修复方案**：
+  1. 在 [types.zig](src/converter/types.zig) 为 `Meta` 新增顶点高度范围 `min_z` / `max_z`（由 [source.zig](src/converter/stages/source.zig) `readMetasFrom` 一次遍历填入）；
+  2. 移除 `route.SourceBody.feet_partition`，在 [source.zig](src/converter/stages/source.zig) 沉淀唯一分类器 `classifyBodyMeta(meta, output_segments, body_fallback_tokens) -> BodyRoles` 与 `metaCoversSegment`：几何严格在脚部带（`min_z < 8.0 && max_z <= 16.0`）优先纠偏为 `.feet`；有分区时按 `output.segments` 声明映射角色；无分区时按贴图 token 回落；
+  3. `selectBodyShapes`、`splitEmbeddedBody` 与 [zap.zig](src/converter/stages/zap.zig) 统一消费该分类器，彻底消除跨文件特判（同时覆盖无分区 `Feet` / `Hands` 与混合 NIF）。
+- **验证记录**：
+  - `zig build check --summary all`：24/24 步、85/85 单测通过（含新增 `source.isFeetBodyMeta & selectBodyShapes` 单测）；`tests/python/check_bindings.py`：7/7 通过。
+  - `BDOR Coco Shoes`：`graft=[body] -> [feet]`，`heel pose h=0.88 + adjust=1.00 (mean 0.284)`，高跟底部高度 `Z=-7.83` 100% 保持不压平，`hidden Feet = 0/8837`，左脚全区间净距 `-0.33 ~ -1.58 u`（外侧）/ `-0.34 ~ -1.59 u`（内侧）。
+  - `BDOR Sephia Shoes`：`graft=[body] -> [feet]`，`heel pose h=0.75 + adjust=1.00 (mean 0.268)`，`hidden BaseShape:28476 -> hidden Feet:0/8837`（全脚完整渲染），鞋侧穿透 `1042 -> 117`（-88.8%），左脚全区间净距 `-0.80 ~ -2.13 u`（外侧）/ `-0.84 ~ -1.43 u`（内侧）。
+- **关联文件**：
+  - [src/converter/types.zig](src/converter/types.zig)
+  - [src/converter/stages/source.zig](src/converter/stages/source.zig)
+  - [src/converter/stages/zap.zig](src/converter/stages/zap.zig)
+
+---
+
+### ISSUE-009
+- **标题**：封闭高跟靴鞋垫误检导致脚部清障回滚 + 脚踝碰撞盲区，引起 `Sangria Boots` 的 `3_shoes` / `decal` / `3_shoes_pannel` / `decal2` 在 0% 与预设下穿模
+- **状态**：已修复（已通过单测、Python 绑定与全量 10 套真机资产回归，待 BodySlide / Outfit Studio 目视复核）
+- **涉及资产与复现条件**：
+  - Mod / Outfit / Shape：`Sangria Boots`（`[Caenarvon] Sangria Boots (3BA)`，已拆分至 `example/test-cases/mods/`）中的 `3_shoes` / `decal`（7,333 顶点的完全重合靴壳+贴花）与 `3_shoes_pannel` / `decal2`（168 顶点的完全重合低模脚背面板+贴花）
+  - 配置与预设：0% 静息态与 100% 预设下均复现
+- **现象**：
+  - `3_shoes_pannel` / `decal2` 在脚背 `Z ∈ [5.93, 9.55]` 出现 28 处脚面穿出（最深 `0.157 u`）；
+  - `3_shoes` / `decal` 在脚踝带 `Z ∈ [11.2, 12.9]` 穿透 `BaseShape`（最深 `-0.120 u`），且因 0% 静息态穿入触发 `ISSUE-003` 的静息保护门槛而在预设下继续残留。
+- **根因**：
+  1. **旧 `Foot → Shoe` 检测方向的鞋垫结构性误判（[shoe.zig](src/converter/detectors/shoe.zig)）**：
+     - 在封闭鞋靴中，脚趾顶面（`fnm = +Z`）距离正下方鞋垫（法线同样 `+Z`）比距离上方靴面更近，旧 `Foot → Shoe` 投影落到鞋垫上且 `dot(+Z, +Z) = +1 > 0`、`s > 0`，产生 `1,649` 处假穿模（连未改动的 3BA 源鞋都报 735 处），触发单调回滚归零（`max disp = 0.00`），真实脚背穿模完全未被处理（同根因亦导致 `BDOR Coco Shoes` 回滚）。
+  2. **低模面片弦切**：`3_shoes_pannel` / `decal2` 仅 168 顶点（边长 `0.54 ~ 1.79 u`），顶点仅微穿（`-0.007 u`），主要穿模发生在三角形质心对弯曲脚背的弦切（`-0.088 u`）。
+  3. **源/输出脚踝高度不匹配造成碰撞真空带（[geometry_stage.zig](src/converter/stages/geometry_stage.zig)、[fitting.zig](src/converter/algos/fitting.zig)）**：
+     - `UBE Release Feet` 顶边与 `UBE Release Body` 底边均在 `z = 11.41`，但 `fitting` 与 `clipping_pipeline` 一直使用源 3BA 脚顶 `12.07` 加 `FOOT_REGION_BAND = 4.0`，把 `anti-clip` 与 `fix_clipping` 压制到 `z = 16.07`，导致 `z ∈ [11.41, 16.07]` 既超出 `Feet` 又被 `BaseShape` 忽略。
+- **修复方案（体系化减法重构）**：
+  1. **统一 `Shoe → Foot` 清障引擎（[shoe.zig](src/converter/detectors/shoe.zig)、[clipping_fix.zig](src/converter/algos/clipping_fix.zig)、[finalize.zig](src/converter/stages/finalize.zig)）**：
+     - 彻底移除旧 `Foot → Shoe`（`OpenBoundary` 开口启发式、单调回滚）与独立的 `pushSockClearance`，合并为单一 `Shoe → Foot` 求解器（复用 `clipping_fix.generateSamples` 覆盖顶点/面质心/长边、`clipping_fix.evalBodyHit` + `foot_ob` 跳过踝口开放边界、三角形绕向门控 `winding_dot >= -0.25` 天然免疫鞋垫/内衬、源脚 `E_feet` 因果保护 `src_sd < -0.15` 跳过作者深埋锚点、共享局部 IDW 外推场带动外层饰件与重合贴花同步、数据保真调和平滑 + `weldSeams` + 地面接触带保护，目标净距直接复用用户 `min_gap`）；`shoe.zig` 逻辑净缩减 ~43%。
+  2. **脚踝边界锚定输出脚顶与收紧过渡带（[vec.zig](src/foundation/vec.zig)、[geometry_stage.zig](src/converter/stages/geometry_stage.zig)、[fitting.zig](src/converter/algos/fitting.zig)、[pipeline.zig](src/converter/pipeline.zig)）**：
+     - `foot_region_z` 锚定到实际摆姿输出脚顶 `vec.maxZ(foot_result.conformed)`（UBE `11.41` / 3BA `12.07`，双向路线对称），`FOOT_REGION_BAND` 由 `4.0` 收紧至 `2.0`，消除脚踝盲区并保持 `fitting` / `slider` / `clipping_pipeline` 口径一致。
+- **验证记录**：
+  - `zig build check --summary all`：24/24 步、87/87 单测通过（含 `fmt-check` 与新增 [shoe.zig](src/converter/detectors/shoe.zig) 单元测试，已登记至 [src/converter/tests.zig](src/converter/tests.zig)）；`tests/python/check_bindings.py`：7/7 通过。
+  - 5 套鞋类真机定量回归（`ReleaseFast`，`fix_clipping = 50`）：
+    - `Sangria Boots`：`3_shoes -> Feet` `min_sd -0.048 -> +0.090`（0 穿模），`3_shoes_pannel -> Feet` `min_sd -0.073 -> +0.098`（面板内脚穿出 `28 -> 0`），`3_shoes -> UBE Body (11.2..30)` `min_sd -0.098 -> +0.053`（0 穿模）；`decal`/`decal2` 与主体 `max_diff = 0.000000`、`3_shoes min_z = -5.2341` 精确接地、滑块行严格对齐（`65/65` 与 `23/23`）。
+    - `BDOR Kharoxia Shoes 3BA` / `BDOR Ynixtra Shoes 3BA` / `BDOR Coco Shoes` / `BDOR Sephia Shoes`：脚区与脚踝区全部 `0` 穿模（`min_sd ∈ [+0.024, +0.276]`），`Coco` 中位位移 `0.000` / P95 `0.131` 无膨胀，全员接地 `min_z` 零偏移。
+  - 5 套盔甲真机回归（`ahz` / `Dwarven` / `Iron` / `Vampire` / `Wolf`）：5/5 成功，零回归。
+- **关联文件**：
+  - [src/foundation/vec.zig](src/foundation/vec.zig)
+  - [src/converter/algos/clipping_fix.zig](src/converter/algos/clipping_fix.zig)
+  - [src/converter/algos/fitting.zig](src/converter/algos/fitting.zig)
+  - [src/converter/detectors/shoe.zig](src/converter/detectors/shoe.zig)
+  - [src/converter/stages/geometry_stage.zig](src/converter/stages/geometry_stage.zig)
+  - [src/converter/stages/finalize.zig](src/converter/stages/finalize.zig)
+  - [src/converter/pipeline.zig](src/converter/pipeline.zig)
+  - [src/converter/tests.zig](src/converter/tests.zig)
 
 ---
 

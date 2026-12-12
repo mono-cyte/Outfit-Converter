@@ -17,6 +17,8 @@ comptime {
     _ = @import("formats/osd.zig");
     _ = @import("algos/weights.zig");
     _ = @import("algos/slider.zig");
+    _ = @import("detectors/foot.zig");
+    _ = @import("detectors/shoe.zig");
     _ = @import("stages/source.zig");
     _ = @import("stages/source_zap.zig");
     _ = @import("pipeline.zig");

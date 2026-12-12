@@ -198,7 +198,7 @@ pub fn dupeBundle(arena: std.mem.Allocator, b: route.Bundle) !route.Bundle {
     if (b.heel) |h| out.heel = .{
         .feet_nif = try arena.dupe(u8, h.feet_nif),
         .feet_osd = if (h.feet_osd) |s| try arena.dupe(u8, s) else null,
-        .heel_slider = if (h.heel_slider) |s| try arena.dupe(u8, s) else null,
+        .heel = try dupeHeelSpec(arena, h.heel),
     };
     return out;
 }
@@ -213,8 +213,16 @@ pub fn dupeSegment(arena: std.mem.Allocator, s: route.Segment) !route.Segment {
     if (s.osd) |v| out.osd = try arena.dupe(u8, v);
     if (s.sliders_osp) |v| out.sliders_osp = try arena.dupe(u8, v);
     if (s.data_folder) |v| out.data_folder = try arena.dupe(u8, v);
-    if (s.heel_slider) |v| out.heel_slider = try arena.dupe(u8, v);
+    out.heel = try dupeHeelSpec(arena, s.heel);
     return out;
+}
+
+fn dupeHeelSpec(arena: std.mem.Allocator, spec: ?route.HeelSpec) !?route.HeelSpec {
+    const s = spec orelse return null;
+    return .{
+        .primary = try arena.dupe(u8, s.primary),
+        .adjust = if (s.adjust) |a| try arena.dupe(u8, a) else null,
+    };
 }
 
 /// 深拷贝字符串列表：外层切片与每个字符串都由 arena 分配。

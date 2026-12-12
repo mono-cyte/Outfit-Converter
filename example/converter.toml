@@ -8,7 +8,18 @@ ref = "ref"
 mods = "E:/Instances/SkyrimSE/mods"
 out = "out"
 recipes = "recipes"
-include = ["Somewhere in Between", "ahz.*Knight", "^BDO Reborn", "^BDOR", "^DX", "Queen Yharnam Dress", "Sangria", "POrtPlay"] # 留空则纳入全部子目录；非空时仅纳入匹配任一正则的目录
+include = [
+    "Somewhere in Between",
+    "ahz.*Knight",
+    "^BDO Reborn",
+    "^BDOR",
+    "^DX",
+    "Queen Yharnam Dress",
+    "Sangria",
+    "Einherjr",
+    "Nier Reborn Warden",
+    "POrtPlay",
+] # 留空则纳入全部子目录；非空时仅纳入匹配任一正则的目录
 # exclude = ["Backup$", "^_disabled"]
 
 [defaults]

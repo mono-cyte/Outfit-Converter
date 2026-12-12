@@ -16,9 +16,9 @@ const types = @import("../types.zig");
 
 const SkyrimNIF = nifcore.skyrimnif;
 
-/// 脚部区域保持带(mm)：z 低于脚踝顶的装备顶点不做 anti-clip 推出，
+/// 脚部区域保持带(mm)：z 低于输出脚踝顶的装备顶点不做 anti-clip 推出，
 /// 到脚踝顶之上 FOOT_REGION_BAND 内 smoothstep 过渡。
-pub const FOOT_REGION_BAND: f64 = 4.0;
+pub const FOOT_REGION_BAND: f64 = 2.0;
 
 pub const Result = struct {
     /// 装备在 fit 后的全局点集；鞋侧拟合会原地更新，故为可变切片。
@@ -37,6 +37,7 @@ pub const Params = struct {
     field_obj: *const field.Field,
     surfaces: *const Surfaces,
     foot_region_z: f64,
+    shoe_align: ?types.ShoeAlign = null,
     metas: []const types.Meta,
     renames: []const types.Rename,
     min_gap: f64,
@@ -174,6 +175,17 @@ fn processField(ctx: *Context) !void {
 
         const displacement = try vec.addVecs(ctx.allocator, split.body, split.foot);
         errdefer ctx.allocator.free(displacement);
+
+        // 脚区（z <= foot_region_z）严格施加 2D-XY 对齐变换，避免鞋跟底块/尖头受 IDW 外推倾斜，
+        // 并在脚踝过渡带 [foot_z, foot_z + FOOT_REGION_BAND] 内平滑过渡回小腿位移场。
+        if (params.shoe_align) |align_xf| {
+            for (record.gpos, displacement) |p, *d| {
+                const w_foot = 1.0 - geometry.footPreserveWeight(p[2], params.foot_region_z, FOOT_REGION_BAND);
+                if (w_foot <= 0) continue;
+                const exact = align_xf.delta(p);
+                d.* = vec.add3(vec.mul3(d.*, 1.0 - w_foot), vec.mul3(exact, w_foot));
+            }
+        }
 
         var mask: ?[]f64 = try params.nif.alphas(ctx.allocator, &record.info);
         if (mask) |m| {

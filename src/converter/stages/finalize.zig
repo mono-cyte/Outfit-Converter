@@ -67,11 +67,8 @@ pub fn run(
             try foot.recalcPosedNormalsInto(allocator, &file, out_feet, result.conformed);
         }
     }
-    if (geom_res.clearance.shoe) |res| {
-        _ = try shoe.recalcMovedNormalsInto(allocator, &file, res.moved, structural_res.metas, structural_res.renames, geom_res.fitted.conformed);
-    }
-    if (geom_res.clearance.sock) |res| {
-        _ = try shoe.recalcMovedNormalsInto(allocator, &file, res.moved, structural_res.metas, structural_res.renames, geom_res.fitted.conformed);
+    if (geom_res.clearance.moved.len > 0) {
+        _ = try shoe.recalcMovedNormalsInto(allocator, &file, geom_res.clearance.moved, structural_res.metas, structural_res.renames, geom_res.fitted.conformed);
     }
 
     // 3. 删除源旧身体与额外移除形状

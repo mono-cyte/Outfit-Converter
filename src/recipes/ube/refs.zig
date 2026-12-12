@@ -83,7 +83,16 @@ pub const Paths = struct {
             .t3_ref = t3_ref,
             .release_segments = .{
                 .{ .id = "body", .role = .body, .partitions = &.{32}, .nif = body_nif, .shape = "BaseShape", .osd = body_osd, .data_folder = "UBE SE 2.0 Release Body" },
-                .{ .id = "feet", .role = .feet, .partitions = &.{37}, .nif = feet_nif, .shape = "Feet", .osd = feet_osd, .data_folder = "UBE SE 2.0 Release Feet", .heel_slider = "HiHeelz_CBBE" },
+                .{
+                    .id = "feet",
+                    .role = .feet,
+                    .partitions = &.{37},
+                    .nif = feet_nif,
+                    .shape = "Feet",
+                    .osd = feet_osd,
+                    .data_folder = "UBE SE 2.0 Release Feet",
+                    .heel = .{ .primary = "HiHeelz_CBBE", .adjust = "HiHeelz_CBBE_to_UBE" },
+                },
                 .{ .id = "hands", .role = .hands, .partitions = &.{33}, .nif = hands_nif, .shape = "Hands", .osd = hands_osd, .data_folder = "UBE SE 2.0 Release Hands" },
             },
             .uni_segments = .{
@@ -130,7 +139,7 @@ pub fn buildRoute(reference: Reference, paths: *const Paths) route.Route {
         .heel = .{
             .feet_nif = paths.feet_nif,
             .feet_osd = paths.feet_osd,
-            .heel_slider = "HiHeelz_CBBE",
+            .heel = .{ .primary = "HiHeelz_CBBE", .adjust = "HiHeelz_CBBE_to_UBE" },
         },
     };
 
@@ -145,7 +154,6 @@ pub fn buildRoute(reference: Reference, paths: *const Paths) route.Route {
             .body_part_fallback_tokens = &.{"femalebody"},
             .etc_token = "etc",
             .extra_removal = .{ .shape_names = &.{ "3BA_Vagina", "3BA_Anus" } },
-            .feet_partition = 37,
         },
         .output = .{
             .zap_name = "HideBody",

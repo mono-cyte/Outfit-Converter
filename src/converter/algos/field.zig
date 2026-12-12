@@ -574,18 +574,24 @@ pub const Field = struct {
         };
     }
 
-    /// 从装备内嵌身体构建位移场，并自动应用鞋部固定约束（源脚钉零）。
+    /// 从装备内嵌身体构建位移场，并应用鞋部约束：
+    /// 有 `shoe_align` 时把源脚映射为 2D-XY 对齐位移（让鞋刚体/微放大贴合摆姿后的输出脚），
+    /// 否则钉死为零位移保持作者原位。
     pub fn initFromEmbedded(
         arena: std.mem.Allocator,
         ref: *const Reference,
         embedded: source.EmbeddedBody,
+        shoe_align: ?source.ShoeAlign,
     ) !Field {
         if (embedded.E_feet.len > 0) {
-            // 鞋不动：把源脚钉死为零位移，鞋内腔保持在作者姿态/跟高。
-            const zeros = try arena.alloc([3]f64, embedded.E_feet.len);
-            @memset(zeros, .{ 0, 0, 0 });
+            const foot_disp = try arena.alloc([3]f64, embedded.E_feet.len);
+            if (shoe_align) |align_xf| {
+                for (embedded.E_feet, foot_disp) |p, *dst| dst.* = align_xf.delta(p);
+            } else {
+                @memset(foot_disp, .{ 0, 0, 0 });
+            }
             return init(arena, ref, embedded.E_rest, .{
-                .fixed = .{ .points = embedded.E_feet, .disp = zeros },
+                .fixed = .{ .points = embedded.E_feet, .disp = foot_disp },
                 .extra_pts_exclude = ref.extra_pts_exclude,
             });
         }

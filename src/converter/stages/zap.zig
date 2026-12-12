@@ -13,6 +13,7 @@ const field = @import("../algos/field.zig");
 const osd = @import("../formats/osd.zig");
 const slider_mod = @import("../algos/slider.zig");
 const bundle = @import("../bundle.zig");
+const source = @import("source.zig");
 const types = @import("../types.zig");
 
 /// zap 表面判定(mm)：目标脚/手部件上距作者保留表面不超过该值的顶点视为「贴合作者表面」，
@@ -61,10 +62,8 @@ pub fn computeHidden(arena: std.mem.Allocator, in: HiddenInput) !Result {
         const part = in.out_bundle.segments[index];
         var old_parts: std.ArrayList([]const u8) = .empty;
         for (in.body_names) |body| {
-            const meta = types.metaLookupRenamed(in.metas, in.renames, body);
-            const partitions = if (meta) |m| m.partitions else &.{};
-            const covers = std.mem.indexOfScalar(u16, partitions, part.partition) != null;
-            if (covers and types.findPoints(in.conformed, body) != null) {
+            const meta = types.metaLookupRenamed(in.metas, in.renames, body) orelse continue;
+            if (source.metaCoversSegment(meta.*, part.role, part.partition) and types.findPoints(in.conformed, body) != null) {
                 try text.pushUnique(&old_parts, arena, body);
             }
         }

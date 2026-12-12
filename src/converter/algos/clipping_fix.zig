@@ -246,7 +246,7 @@ fn generateSamplesWithCap(
     return .{ .allocator = a, .items = try l.toOwnedSlice(a), .truncated = tr };
 }
 
-fn interpTri3(vals: []const [3]f64, t: [3]u32, bary: [3]f64) [3]f64 {
+pub fn interpTri3(vals: []const [3]f64, t: [3]u32, bary: [3]f64) [3]f64 {
     return vec.add3(
         vec.add3(vec.mul3(vals[t[0]], bary[0]), vec.mul3(vals[t[1]], bary[1])),
         vec.mul3(vals[t[2]], bary[2]),
@@ -266,7 +266,7 @@ inline fn interpTri3F32(vals: []const [3]f32, t: [3]u32, bary: [3]f64) [3]f64 {
 
 // ------------------------------------------------------------------ 有向距离与投影评估
 
-const BodyHit = struct {
+pub const BodyHit = struct {
     tri: [3]u32,
     normal: [3]f64,
     sd: f64,
@@ -281,7 +281,7 @@ inline fn smoothNormalAtF32(sn: []const [3]f32, t: [3]u32, bary: [3]f64, face_n:
 
 /// 统一的身体投影评估（供静息态、滑块端点与 ref 回归门共用）：
 /// 过滤非有限、开放边界与不清晰切向投影，全部 fail-closed 返回 null。
-inline fn evalBodyHit(
+pub inline fn evalBodyHit(
     p: [3]f64,
     hit: bvh.Hit,
     body: geometry.ClipBodyView,

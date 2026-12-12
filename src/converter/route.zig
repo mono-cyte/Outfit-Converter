@@ -10,6 +10,14 @@ const re = @import("foundation").regex;
 /// 目标体型的部件角色。引擎按角色（而不是 key 字符串）选择 zap 策略与脚部基准。
 pub const Role = enum { body, feet, hands };
 
+/// 高跟姿态拟合所用的官方脚部滑块声明（纯数据，无体型硬编码）。
+pub const HeelSpec = struct {
+    /// 平脚→高跟主滑块名。
+    primary: []const u8,
+    /// 可选官方高跟修正滑块名（如 UBE `HiHeelz_CBBE_to_UBE`）。
+    adjust: ?[]const u8 = null,
+};
+
 /// 一段可独立寻址的身体表面：一个 NIF/形状 + 它覆盖的分区 + 自己的 OSD/OSP/高跟声明。
 /// partitions 可以多个：统一身体（Uni_*）一段覆盖 32/33/37；拆分的 Release Body 每段一个。
 pub const Segment = struct {
@@ -27,8 +35,8 @@ pub const Segment = struct {
     sliders_osp: ?[]const u8 = null,
     /// OSP 的 DataFolder / OSD 目录名；null = basename(dirname(nif))。
     data_folder: ?[]const u8 = null,
-    /// 仅 feet/heel 语义：OSD 中高跟位移对应的 slider data 名。
-    heel_slider: ?[]const u8 = null,
+    /// 仅 feet/heel 语义：OSD 中高跟位移对应的官方滑块声明。
+    heel: ?HeelSpec = null,
 };
 
 /// 高跟参考：当 reference 是统一身体、没有独立 feet 段时，用它提供平脚基准。
@@ -36,7 +44,7 @@ pub const Segment = struct {
 pub const HeelRef = struct {
     feet_nif: []const u8,
     feet_osd: ?[]const u8 = null,
-    heel_slider: ?[]const u8 = null,
+    heel: ?HeelSpec = null,
 };
 
 /// 对应关系（纯数据）：R = 源参考 NIF，R + OSD[0] 得到目标基准面；extra_nif 为可选补点网格。
@@ -152,8 +160,6 @@ pub const SourceBody = struct {
     etc_token: []const u8,
     /// 额外移除任务：源身体之外的附加形状（如 3BA 的 Vagina/Anus），按形状名精确匹配后删除。
     extra_removal: ExtraRemoval = .{},
-    /// 源装备内嵌身体的脚部 BSDismember 分区（CBBE/UBE 约定值 37）。
-    feet_partition: u16,
 };
 
 /// 资产类别：专用参考模型 vs 可渲染资产。

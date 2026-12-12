@@ -48,10 +48,9 @@ pub fn run(
     var file = try nifly.File.openBuffer(src_buf);
     defer file.deinit();
 
-    const metas = try source.readMetasFrom(arena, allocator, &file);
-    const selection = try source.selectBodyShapes(arena, ctx.route.matcher, ctx.route.source, metas);
-
     const output_route = ctx.route.output_bundle orelse ctx.route.reference;
+    const metas = try source.readMetasFrom(arena, allocator, &file);
+    const selection = try source.selectBodyShapes(arena, ctx.route.matcher, ctx.route.source, output_route.segments, metas);
     const graft_ids = try route.resolveBody(arena, output_route, selection.signal);
 
     var use_out: std.ArrayList(usize) = .empty;
@@ -128,7 +127,8 @@ pub fn run(
         body_names,
         metas,
         renames.items,
-        ctx.route.source.feet_partition,
+        output_route.segments,
+        ctx.route.source.body_part_fallback_tokens,
     );
 
     return .{

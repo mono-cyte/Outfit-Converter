@@ -156,7 +156,7 @@ pub const Converter = struct {
             .partitions = &.{37},
             .nif = heel_ref.feet_nif,
             .osd = heel_ref.feet_osd,
-            .heel_slider = heel_ref.heel_slider,
+            .heel = heel_ref.heel,
         }) else null;
 
         self.route = owned;
@@ -234,7 +234,7 @@ pub const Converter = struct {
             .field_reference = &self.field_reference,
             .reference_feet = self.referenceFeet(),
             .output_feet = self.outputFeet(),
-            .heel_slider = self.heelSliderName(),
+            .heel = self.heelSpec(),
         }, arena, allocator, opts.geometry, &structural_res);
         defer geom_res.deinit();
 
@@ -294,7 +294,7 @@ pub const Converter = struct {
             if (self.outputFeet()) |out_feet| {
                 const parts = [_]geometry.SurfacePart{.{ .verts = result.conformed, .tris = out_feet.tris }};
                 foot_surface = try geometry.buildSurface(arena, &parts);
-                break :blk .{ .surface = &foot_surface.?, .segment = out_feet, .foot_z = geom_res.probe.foot_z };
+                break :blk .{ .surface = &foot_surface.?, .segment = out_feet, .foot_z = geom_res.foot_region_z };
             }
             break :blk null;
         } else null;
@@ -320,7 +320,7 @@ pub const Converter = struct {
             .fix_clipping = opts.geometry.fix_clipping,
             .shape_tris = shape_tris.items,
             .masks = geom_res.fitted.masks,
-            .foot_region_z = geom_res.probe.foot_z,
+            .foot_region_z = geom_res.foot_region_z,
             .deformed_cache = if (use_deformed_cache) &self.deformed_cache else null,
             .pre_ref_ob = &self.ref_open_boundary,
             .pre_vis_ob = if (self.vis_open_boundary) |*vob| vob else null,
@@ -336,7 +336,7 @@ pub const Converter = struct {
         if (geom_res.probe.flat) |f| {
             try hosiery.appendNoHeelRow(arena, allocator, .{
                 .flat = f,
-                .foot_z = geom_res.probe.foot_z,
+                .foot_z = geom_res.foot_region_z,
                 .min_gap = opts.geometry.min_gap,
                 .equipment_shapes = geom_res.equipment_shapes,
                 .metas = structural_res.metas,
@@ -406,9 +406,9 @@ pub const Converter = struct {
         return &self.ref_bundle.segments[self.ref_feet_index];
     }
 
-    fn heelSliderName(self: *const Converter) ?[]const u8 {
-        if (self.route.reference.heel) |heel_ref| return heel_ref.heel_slider;
-        return self.route.reference.segments[self.ref_feet_index].heel_slider;
+    fn heelSpec(self: *const Converter) ?route.HeelSpec {
+        if (self.route.reference.heel) |heel_ref| return heel_ref.heel;
+        return self.route.reference.segments[self.ref_feet_index].heel;
     }
 
     fn outputFeet(self: *const Converter) ?*const bundle.LoadedSegment {
@@ -458,7 +458,6 @@ fn testRoute(reference: route.Bundle, output_bundle: ?route.Bundle) route.Route 
         .source = .{
             .body_part_fallback_tokens = &.{},
             .etc_token = "",
-            .feet_partition = 37,
         },
     };
 }

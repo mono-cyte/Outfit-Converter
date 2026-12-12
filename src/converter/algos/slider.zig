@@ -376,28 +376,13 @@ fn appendSliderRows(
         }
     }
 
-    var foot: ?FootField = null;
-    if (geom.foot) |f| {
-        const df = try transient.alloc([3]f64, f.segment.verts.len);
-        fillSegmentDisplacement(f.segment, slider.name, df);
-        if (field.maxAbs3(df) > 0) foot = .{ .foot = f, .field = df };
-    }
+    const foot = try buildFootField(transient, geom.foot, slider.name);
 
     for (projections, 0..) |shape, shape_idx| {
         const diff = try field.interp(transient, D_ref, geom.anti.tris, shape.projection.tri, shape.projection.bary);
         geometry.followSurfaceNormals(geom.anti, diff, shape.gap, shape.class.dist0, shape.projection.tri, D_ref);
         try geometry.applyHanging(transient, diff, D_ref, &shape.class.hanging, &shape.class.nearest);
-
-        // 脚区混入 pose 脚场：z≤foot_z 全用脚场，z≥foot_z+band 全用参考场。
-        if (foot) |ff| {
-            const fproj = shape.foot_projection.?;
-            const foot_diff = try field.interp(transient, ff.field, ff.foot.surface.tris, fproj.tri, fproj.bary);
-            for (diff, foot_diff, shape.points) |*d, fd, p| {
-                const w = 1.0 - geometry.footPreserveWeight(p[2], ff.foot.foot_z, geom.band);
-                if (w <= 0) continue;
-                d.* = vec.add3(vec.mul3(d.*, 1.0 - w), vec.mul3(fd, w));
-            }
-        }
+        try blendFootField(transient, foot, shape, geom.band, diff);
 
         const final_diff = if (clip_ctx != null and ref_handle != null) blk: {
             const outcome = try clip_ctx.?.applyToShape(
@@ -449,9 +434,12 @@ fn appendVisibleFallbackRows(
         }
     }
 
+    const foot = try buildFootField(transient, geom.foot, slider.name);
+
     for (projections, 0..) |shape, shape_idx| {
         const projection = shape.visible_projection orelse continue;
         const diff = try field.interp(transient, D, geom.visible.tris, projection.tri, projection.bary);
+        try blendFootField(transient, foot, shape, geom.band, diff);
         const final_diff = if (clip_ctx != null and vis_handle != null) blk: {
             const outcome = try clip_ctx.?.applyToShape(
                 transient,
@@ -468,6 +456,31 @@ fn appendVisibleFallbackRows(
             break :blk outcome.morph;
         } else diff;
         try emitRows(out_alloc, transient, shape.name, slider.name, final_diff, entries, rows);
+    }
+}
+
+fn buildFootField(transient: std.mem.Allocator, foot_opt: ?Foot, slider_name: []const u8) !?FootField {
+    const f = foot_opt orelse return null;
+    const df = try transient.alloc([3]f64, f.segment.verts.len);
+    fillSegmentDisplacement(f.segment, slider_name, df);
+    return if (field.maxAbs3(df) > 0) .{ .foot = f, .field = df } else null;
+}
+
+/// 脚区混入 pose 脚场：z≤foot_z 全用脚场，z≥foot_z+band 全用参考场。
+fn blendFootField(
+    transient: std.mem.Allocator,
+    foot: ?FootField,
+    shape: ShapeProjection,
+    band: f64,
+    diff: [][3]f64,
+) !void {
+    const ff = foot orelse return;
+    const fproj = shape.foot_projection orelse return;
+    const foot_diff = try field.interp(transient, ff.field, ff.foot.surface.tris, fproj.tri, fproj.bary);
+    for (diff, foot_diff, shape.points) |*d, fd, p| {
+        const w = 1.0 - geometry.footPreserveWeight(p[2], ff.foot.foot_z, band);
+        if (w <= 0) continue;
+        d.* = vec.add3(vec.mul3(d.*, 1.0 - w), vec.mul3(fd, w));
     }
 }
 

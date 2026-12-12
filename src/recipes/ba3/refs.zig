@@ -82,7 +82,6 @@ pub fn buildRoute(paths: *const Paths) route.Route {
         .source = .{
             .body_part_fallback_tokens = &.{"femalebody"},
             .etc_token = "etc",
-            .feet_partition = 37,
         },
         .output = .{
             .zap_name = "HideBody",
