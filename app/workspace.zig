@@ -43,9 +43,9 @@ pub fn resolvePaths(
     const config_dir = fpath.dirName(config_path);
     return .{
         .config_path = try a.dupe(u8, config_path),
-        .ref_root = if (overrides.ref_root) |p| try a.dupe(u8, p) else try resolveFromConfigDir(a, config_dir, raw.ref),
-        .mods_root = if (overrides.mods_root) |p| try a.dupe(u8, p) else try resolveFromConfigDir(a, config_dir, raw.mods),
-        .out_dir = if (overrides.out_dir) |p| try a.dupe(u8, p) else try resolveFromConfigDir(a, config_dir, raw.out),
+        .ref_root = if (overrides.ref_root) |p| try a.dupe(u8, trimPath(p)) else try resolveFromConfigDir(a, config_dir, raw.ref),
+        .mods_root = if (overrides.mods_root) |p| try a.dupe(u8, trimPath(p)) else try resolveFromConfigDir(a, config_dir, raw.mods),
+        .out_dir = if (overrides.out_dir) |p| try a.dupe(u8, trimPath(p)) else try resolveFromConfigDir(a, config_dir, raw.out),
         .recipes_dir = try resolveFromConfigDir(a, config_dir, raw.recipes),
     };
 }
@@ -196,8 +196,10 @@ pub fn prepareRecipePath(
     mod_name: []const u8,
     force: bool,
 ) ![]u8 {
-    try std.Io.Dir.cwd().createDirPath(io, recipes_dir);
-    const filename = try std.fmt.allocPrint(allocator, "{s}.toml", .{mod_name});
+    try ffs.ensureDir(io, recipes_dir);
+    const safe_mod = try fpath.sanitizeSegment(allocator, mod_name);
+    defer allocator.free(safe_mod);
+    const filename = try std.fmt.allocPrint(allocator, "{s}.toml", .{safe_mod});
     defer allocator.free(filename);
     const out_path = try fpath.pathJoin(allocator, &.{ recipes_dir, filename });
     errdefer allocator.free(out_path);
@@ -209,11 +211,16 @@ pub fn prepareRecipePath(
     return out_path;
 }
 
+fn trimPath(p: []const u8) []const u8 {
+    return std.mem.trim(u8, p, " \t\r\n");
+}
+
 pub fn resolveFromConfigDir(a: std.mem.Allocator, config_dir: []const u8, rel_or_abs: []const u8) ![]u8 {
-    if (config_dir.len == 0 or std.fs.path.isAbsolute(rel_or_abs)) {
-        return a.dupe(u8, rel_or_abs);
+    const clean = trimPath(rel_or_abs);
+    if (config_dir.len == 0 or std.fs.path.isAbsolute(clean)) {
+        return a.dupe(u8, clean);
     }
-    return fpath.pathJoin(a, &.{ config_dir, rel_or_abs });
+    return fpath.pathJoin(a, &.{ config_dir, clean });
 }
 
 pub fn appendFmt(buf: *std.ArrayList(u8), a: std.mem.Allocator, comptime fmt: []const u8, args: anytype) !void {

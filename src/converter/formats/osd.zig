@@ -3,6 +3,9 @@
 
 const std = @import("std");
 const common = @import("common");
+const foundation = @import("foundation");
+const fs = foundation.fs;
+const fpath = foundation.path;
 
 pub const Error = error{
     NotOsd,
@@ -174,6 +177,9 @@ pub const OutEntry = struct {
 /// 流式写：先写同目录临时文件，成功后 rename 原子覆盖目标，避免半写状态与全量缓冲。
 pub fn write(allocator: std.mem.Allocator, io: std.Io, path: []const u8, entries: []const OutEntry) !void {
     if (entries.len > std.math.maxInt(u32)) return error.TooManyEntries;
+    try fs.validateOutputPath(path);
+    const parent = fpath.dirName(path);
+    if (parent.len > 0) try fs.ensureDir(io, parent);
 
     const tmp_path = try std.fmt.allocPrint(allocator, "{s}.tmp", .{path});
     defer allocator.free(tmp_path);

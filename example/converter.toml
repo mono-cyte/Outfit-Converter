@@ -28,7 +28,7 @@ gap = 0.1
 float_threshold = 4.0
 fix_clipping = 0
 
-[presets.armor]
+[presets.fixed]
 ref = "UBE SE 2.0 Uni_All"
 gap = 0.5
 fix_clipping = 50

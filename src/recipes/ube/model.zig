@@ -32,10 +32,12 @@ pub const Resolved = config.Resolved;
 
 // ------------------------------------------------------------------ 命名（调用者定义）
 
-/// 把 outfit / 目录名改为 "[UBE] <原名>"，同时剥掉尾部的 " (3BA)" 后缀。
+/// 把 outfit / 目录名改为 "[UBE] <原名>"，同时剥掉首尾空白与尾部的 " (3BA)" 后缀。
 /// 返回新分配字符串，调用方负责 free。
 fn renameUbe(allocator: std.mem.Allocator, s: []const u8) ![]u8 {
-    return std.fmt.allocPrint(allocator, "[UBE] {s}", .{re.stripSuffix(" \\(3BA\\)$", .sensitive, s)});
+    const trimmed = std.mem.trim(u8, s, " \t\r\n");
+    const stripped = std.mem.trimEnd(u8, re.stripSuffix(" \\(3BA\\)$", .sensitive, trimmed), " \t\r\n");
+    return std.fmt.allocPrint(allocator, "[UBE] {s}", .{stripped});
 }
 
 /// 剥 "!UBE\" 前缀（关联 key 与 base 路径）；不匹配时原样返回借用切片。
@@ -305,8 +307,10 @@ pub fn convertWithSession(allocator: std.mem.Allocator, io: std.Io, mod_dir: []c
         .per_outfit = options.per_outfit,
     };
 
-    // label 同时用作 group 名、输出目录名、group 文件名；输出根由 out_dir 决定。
-    const label = try std.fmt.allocPrint(allocator, "[UBE] {s}", .{fpath.baseName(mod_dir)});
+    // label 同时用作 group 名、输出目录名、group 文件名；清洗目录段以防 mod_dir 尾部带斜杠或空格。
+    const mod_seg = try fpath.sanitizeSegment(allocator, fpath.baseName(mod_dir));
+    defer allocator.free(mod_seg);
+    const label = try std.fmt.allocPrint(allocator, "[UBE] {s}", .{mod_seg});
     defer allocator.free(label);
     const group: []const []const u8 = &.{label};
     const bs_root = try fpath.pathJoinUnder(allocator, options.out_dir, &.{ label, "CalienteTools", "BodySlide" });

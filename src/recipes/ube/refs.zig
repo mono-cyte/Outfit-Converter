@@ -130,7 +130,10 @@ pub fn logInvalidReferenceHint(allocator: std.mem.Allocator, io: std.Io, ref_roo
         for (names) |n| allocator.free(n);
         allocator.free(names);
     }
-    if (names.len == 0) return;
+    if (names.len == 0) {
+        log.warn("ref", "reference '{s}' not found: no valid references discovered under {s}", .{ missing, conversion_bs });
+        return;
+    }
 
     var joined: std.ArrayList(u8) = .empty;
     defer joined.deinit(allocator);
