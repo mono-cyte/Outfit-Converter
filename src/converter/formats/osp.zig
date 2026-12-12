@@ -3,7 +3,9 @@
 
 const std = @import("std");
 const common = @import("common");
-const fpath = @import("foundation").path;
+const foundation = @import("foundation");
+const fs = foundation.fs;
+const fpath = foundation.path;
 const xml = @import("xml");
 const osp_read = @import("osp_read");
 
@@ -46,17 +48,18 @@ pub const OspSliderSet = struct {
 
 // ------------------------------------------------------------------ 路径/名称
 
-/// 对应 Python `safe()`：把文件名/工程名中的不安全字符替换为 '_'，
-/// 只保留字母数字、空格、下划线、'-'、'[]()' 与 '.'（路径分隔符与 ':' 都会变 '_'）。
+/// 对应 BodySlide 文件名清洗：非白名单字符替换为 `_`，再经 `fpath.finalizeSegment`
+/// 剥离首尾空白、尾部空格与 `.` 并拦截 Windows 保留名，保证产出文件名在 Win32/NTFS 下合法。
 pub fn safe(allocator: std.mem.Allocator, s: []const u8) ![]u8 {
-    const out = try allocator.alloc(u8, s.len);
+    const tmp = try allocator.alloc(u8, s.len);
+    defer allocator.free(tmp);
     for (s, 0..) |c, i| {
-        out[i] = switch (c) {
+        tmp[i] = switch (c) {
             'A'...'Z', 'a'...'z', '0'...'9', ' ', '_', '-', '[', ']', '(', ')', '.' => c,
             else => '_',
         };
     }
-    return out;
+    return fpath.finalizeSegment(allocator, tmp);
 }
 
 /// 按 key 查找属性值（区分大小写），找不到返回 null。
@@ -77,7 +80,9 @@ pub fn writeGroup(
     groups: []const []const u8,
     new_members: []const []const u8,
 ) !void {
-    const file = try std.fmt.allocPrint(allocator, "{s}.xml", .{group_file});
+    const safe_group = try fpath.sanitizeSegment(allocator, group_file);
+    defer allocator.free(safe_group);
+    const file = try std.fmt.allocPrint(allocator, "{s}.xml", .{safe_group});
     defer allocator.free(file);
     const path = try fpath.pathJoin(allocator, &.{ bs_dir, "SliderGroups", file });
     defer allocator.free(path);
@@ -108,10 +113,7 @@ pub fn writeGroup(
     try writer.elementEnd();
     try writer.eof();
 
-    const groups_dir = try fpath.pathJoin(allocator, &.{ bs_dir, "SliderGroups" });
-    defer allocator.free(groups_dir);
-    try std.Io.Dir.cwd().createDirPath(io, groups_dir);
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = bytes.written() });
+    try fs.writeFileAtomic(allocator, io, path, bytes.written());
 }
 
 /// 读取现有 <groups[0]>.xml 的全部 <Member name>；文件不存在或畸形时返回空列表。
@@ -243,22 +245,22 @@ pub fn writeOspDoc(
     filename: []const u8,
     set: OspSliderSet,
 ) ![]u8 {
-    var safe_name = try safe(allocator, filename);
+    const trimmed_ext = if (filename.len >= 4 and std.ascii.eqlIgnoreCase(filename[filename.len - 4 ..], ".osp"))
+        filename[0 .. filename.len - 4]
+    else
+        filename;
+    const safe_name = try safe(allocator, trimmed_ext);
     defer allocator.free(safe_name);
-    const has_ext = safe_name.len >= 4 and std.ascii.eqlIgnoreCase(safe_name[safe_name.len - 4 ..], ".osp");
-    const final_name = if (has_ext) try allocator.dupe(u8, safe_name) else try std.fmt.allocPrint(allocator, "{s}.osp", .{safe_name});
+    const final_name = try std.fmt.allocPrint(allocator, "{s}.osp", .{safe_name});
     defer allocator.free(final_name);
 
     const path = try fpath.pathJoin(allocator, &.{ bs_dir, "SliderSets", final_name });
     errdefer allocator.free(path);
-    const sets_dir = try fpath.pathJoin(allocator, &.{ bs_dir, "SliderSets" });
-    defer allocator.free(sets_dir);
 
     const text = try buildOspDoc(allocator, set);
     defer allocator.free(text);
 
-    try std.Io.Dir.cwd().createDirPath(io, sets_dir);
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = text });
+    try fs.writeFileAtomic(allocator, io, path, text);
     return path;
 }
 
@@ -652,6 +654,9 @@ test "OSP 名称工具: safe 与属性查找" {
     const arena = arena_state.allocator();
 
     try std.testing.expectEqualStrings("A_B_C [D](1)._", try safe(arena, "A/B:C [D](1).*"));
+    try std.testing.expectEqualStrings("[UBE] Hood", try safe(arena, "  [UBE] Hood . "));
+    try std.testing.expectEqualStrings("CON_", try safe(arena, "CON"));
+    try std.testing.expectEqualStrings("_", try safe(arena, " ... "));
     const attrs = [_]Attr{ .{ .key = "name", .value = "A" }, .{ .key = "zap", .value = "true" } };
     try std.testing.expectEqualStrings("A", attrValue(&attrs, "name").?);
     try std.testing.expect(attrValue(&attrs, "Name") == null);

@@ -5,6 +5,7 @@
 const std = @import("std");
 const common = @import("common");
 const foundation = @import("foundation");
+const fs = foundation.fs;
 const log = foundation.log;
 const sync = foundation.sync;
 const knn = @import("nanoflann").KNN(f64, 3);
@@ -214,7 +215,8 @@ pub const Converter = struct {
 
         var paths = try output.Paths.plan(allocator, opts.output.identity, opts.output.bs_root);
         defer paths.deinit(allocator);
-        try std.Io.Dir.cwd().createDirPath(io, paths.shape_dir);
+        // 仅做无 IO 路径校验，不提前建目录：避免头部件跳过（HeadPiece）或中途失败残留空 ShapeData 目录。
+        try fs.validateOutputPath(paths.nif_path);
 
         // 阶段 1：结构化（源身体识别 + 输出身体嫁接）
         var structural_res = try structural.run(.{ .route = &self.route, .output = &self.out_bundle }, arena, allocator, paths.nif_path, src_buf);
@@ -248,7 +250,7 @@ pub const Converter = struct {
         }, arena, allocator, paths.nif_path, &structural_res, &geom_res);
         defer allocator.free(finalized_buf);
 
-        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = paths.nif_path, .data = finalized_buf });
+        try fs.writeFileAtomic(allocator, io, paths.nif_path, finalized_buf);
 
         // 阶段 4：装配滑块、穿模修正、noHeel 与 zap，并写工程文件
         const project = try self.assembleProject(arena, opts, &paths, &structural_res, &geom_res, slider_workers, use_deformed_cache);

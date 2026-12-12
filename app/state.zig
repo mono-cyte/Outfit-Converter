@@ -122,13 +122,8 @@ pub const StateStore = struct {
 
     /// Atomically write state via `.tmp` + rename.
     pub fn save(self: *const StateStore, io: std.Io, out_dir: []const u8) !void {
-        if (out_dir.len > 0 and !std.mem.eql(u8, out_dir, ".")) {
-            try std.Io.Dir.cwd().createDirPath(io, out_dir);
-        }
         const final_path = try statePath(self.allocator, out_dir, self.route_id);
         defer self.allocator.free(final_path);
-        const tmp_path = try std.fmt.allocPrint(self.allocator, "{s}.tmp", .{final_path});
-        defer self.allocator.free(tmp_path);
 
         var keys: std.ArrayList([]const u8) = .empty;
         defer keys.deinit(self.allocator);
@@ -158,12 +153,7 @@ pub const StateStore = struct {
         if (keys.items.len > 0) try buf.appendSlice(self.allocator, "\n  ");
         try buf.appendSlice(self.allocator, "}\n}\n");
 
-        {
-            var f = try std.Io.Dir.cwd().createFile(io, tmp_path, .{});
-            defer f.close(io);
-            try f.writeStreamingAll(io, buf.items);
-        }
-        try std.Io.Dir.cwd().rename(tmp_path, std.Io.Dir.cwd(), final_path, io);
+        try foundation.fs.writeFileAtomic(self.allocator, io, final_path, buf.items);
     }
 };
 
@@ -309,7 +299,9 @@ fn outputDirNonEmpty(
     out_prefix: []const u8,
     mod_name: []const u8,
 ) bool {
-    const label = std.fmt.allocPrint(allocator, "{s} {s}", .{ out_prefix, mod_name }) catch return false;
+    const mod_seg = fpath.sanitizeSegment(allocator, mod_name) catch return false;
+    defer allocator.free(mod_seg);
+    const label = std.fmt.allocPrint(allocator, "{s} {s}", .{ out_prefix, mod_seg }) catch return false;
     defer allocator.free(label);
     const full = fpath.pathJoinUnder(allocator, out_dir, &.{label}) catch return false;
     defer allocator.free(full);

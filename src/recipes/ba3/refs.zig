@@ -98,9 +98,11 @@ fn stripBodySuffix(s: []const u8) []const u8 {
     return re.stripSuffix(" \\((?:CBBE|UBE|3BA|BHUNP|TBD|UNP)\\)$", .sensitive, s);
 }
 
-/// 把 outfit / 目录名改为 "{s} (3BA)"（先剥掉已存在的体型后缀）。
+/// 把 outfit / 目录名改为 "{s} (3BA)"（先剥掉首尾空白与已存在的体型后缀）。
 fn renameTo3ba(allocator: std.mem.Allocator, s: []const u8) ![]u8 {
-    return std.fmt.allocPrint(allocator, "{s} (3BA)", .{stripBodySuffix(s)});
+    const trimmed = std.mem.trim(u8, s, " \t\r\n");
+    const stripped = std.mem.trimEnd(u8, stripBodySuffix(trimmed), " \t\r\n");
+    return std.fmt.allocPrint(allocator, "{s} (3BA)", .{stripped});
 }
 
 /// OSP 命名：先取默认身份，再改 outfit 名 / 目录名（base 无 `!` 前缀，保持原样）。

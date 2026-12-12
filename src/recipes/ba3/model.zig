@@ -72,8 +72,10 @@ pub fn convert(allocator: std.mem.Allocator, io: std.Io, mod_dir: []const u8, op
 }
 
 pub fn convertWithSession(allocator: std.mem.Allocator, io: std.Io, mod_dir: []const u8, options: Options, session: ?*Session) !void {
-    // label 同时用作 group 名、输出目录名、group 文件名；输出根由 out_dir 决定。
-    const label = try std.fmt.allocPrint(allocator, "[3BA] {s}", .{fpath.baseName(mod_dir)});
+    // label 同时用作 group 名、输出目录名、group 文件名；清洗目录段以防 mod_dir 尾部带斜杠或空格。
+    const mod_seg = try fpath.sanitizeSegment(allocator, fpath.baseName(mod_dir));
+    defer allocator.free(mod_seg);
+    const label = try std.fmt.allocPrint(allocator, "[3BA] {s}", .{mod_seg});
     defer allocator.free(label);
     const group: []const []const u8 = &.{label};
 

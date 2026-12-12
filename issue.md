@@ -333,6 +333,53 @@
 
 ---
 
+### ISSUE-011
+- **标题**：输出目录/文件名可能带尾随空格导致 Windows 无法打开或删除目录，且跳过头部件会残留空 `ShapeData` 目录
+- **状态**：已修复（已通过全仓单测、Python 绑定与 `Somewhere in Between - 3BA Clothes` 全量真机审计）
+- **涉及资产与复现条件**：
+  - Mod / Outfit：`Somewhere in Between - 3BA Clothes` → `DH 3BA Necromancer Robe.osp` 中存在带尾随空格的 `<SliderSet name="DH 3BA Necromancer Hood ">`（以及任何含尾随空格/点、非法字符、保留名或 `mod_dir` 带尾部斜杠的场景）
+- **现象**：
+  - Zig 在 Windows 上通过 NT 原生 `NtCreateFile`（`\??\...`）建目录，不会像 Win32 API 那样自动剥离尾随空格/点，因此直接创建出字面末尾带空格的 NTFS 目录（如 `ShapeData\[UBE] DH 3BA Necromancer Robe - DH 3BA Necromancer Hood `），导致资源管理器、BodySlide、MO2 等 Win32 程序无法打开或删除（`0x80070003`）；
+  - 同时 `pipeline.zig` 在 `HeadPiece` 判定前即调用 `createDirPath`，使每个被跳过的头部件都会在 `ShapeData\` 下残留空目录。
+- **根因**：
+  1. `output.Paths.plan` 与 `recipe_plan.planWork` 对 `data_folder` 均未做路径段清洗，直接把源 OSP 的 `<DataFolder>` / `<SliderSet name>` 拼入 `ShapeData\{folder}`；
+  2. `osp.safe` 仅替换非法字符，未剥离首尾空白、尾部空格与 `.` 也未拦截 Windows 保留设备名（`CON`/`NUL`/`COM1` 等）；`osp.writeGroup` 未清洗 `group_file`；
+  3. `fpath.splitPath` / `baseName` 未忽略尾部斜杠，当 `mod_dir` 末尾带 `\` 时 `label` 会退化为带尾随空格的 `"[UBE] "`；
+  4. 写盘逻辑分散在 `pipeline.zig` / `osp.zig` / `osd.zig` / `state.zig` / `main_*.zig`，缺乏统一的输出路径安全门禁与原子写盘；`pipeline.zig` 过早建目录。
+- **修复方案（体系化重构）**：
+  1. **Foundation 单一路径清洗与安全写盘门禁（[path.zig](src/foundation/path.zig)、[fs.zig](src/foundation/fs.zig)）**：
+     - `splitPath` / `pathJoin` 规范尾部与混合分隔符；新增唯一清洗原语 `sanitizeSegment` / `finalizeSegment` / `sanitizeRelPath`（替换 Windows 非法字符与控制字符，剥离首尾空白与尾部全部空格/`.`，空串回落 `_`，拦截 `CON`/`PRN`/`AUX`/`NUL`/`COM1-9`/`LPT1-9`）；
+     - 新增 `fs.validateOutputPath` / `fs.ensureDir` / `fs.writeFileAtomic`：所有写盘/建目录在 OS 边界强制校验每级路径段（防线兜底，遇到未清洗尾随空格/点立即返回 `error.UnsafePathComponent`）并通过 `.tmp` + `rename` 原子写盘。
+  2. **转换器输出与全链路收口（[output.zig](src/converter/output.zig)、[osp.zig](src/converter/formats/osp.zig)、[osd.zig](src/converter/formats/osd.zig)、[pipeline.zig](src/converter/pipeline.zig)）**：
+     - `osp.safe` 复用 `fpath.finalizeSegment`；`writeOspDoc` 先剥 `.osp` 再清洗；`writeGroup` 清洗 `group_file`；
+     - `output.Paths.plan` 统一清洗并持有 `data_folder`，`buildSliderSet` 回写同一份 `paths.data_folder` 保证 XML `<DataFolder>` 与磁盘目录 100% 一致；
+     - `pipeline.zig` 移除提前建目录（改为纯内存 `validateOutputPath`，由 `fs.writeFileAtomic` 在写 NIF 时惰性建目录），消除跳过头部件时的空目录残留。
+  3. **配方与 CLI 入口一致性（[plan.zig](src/recipes/plan.zig)、[ube/model.zig](src/recipes/ube/model.zig)、[ba3/model.zig](src/recipes/ba3/model.zig)、[ba3/refs.zig](src/recipes/ba3/refs.zig)、[workspace.zig](app/workspace.zig)、[state.zig](app/state.zig)、[main_ube.zig](app/main_ube.zig)、[main_ba3.zig](app/main_ba3.zig)）**：
+     - `planWork` 在重名去重前后统一清洗 `data_folder` 并修剪 `outfit_name`，同时保留原始 `source_set` 不破坏源 OSP zap/override 匹配；
+     - `renameUbe` / `renameTo3ba` / `label` / `state.outputDirNonEmpty` / `workspace` 统一清洗与原子写盘。
+- **验证记录**：
+  - `zig build check --summary all`：24/24 步、104/104 单测通过（含新增 `path.sanitizeSegment`、`fs.validateOutputPath`、`planWork` 尾随空格碰撞单测）；
+  - `tests/python/check_bindings.py`：7/7 通过；
+  - 真机端到端转换 `Somewhere in Between - 3BA Clothes`（145 件成功、9 件头部件跳过）：产出 597 个目录与文件全部 0 尾随空格/点、145 份 `.osp` `<DataFolder>` 与磁盘 100% 一致、无空头部件目录残留，普通 Win32 删除正常通过。
+- **关联文件**：
+  - [src/foundation/path.zig](src/foundation/path.zig)
+  - [src/foundation/fs.zig](src/foundation/fs.zig)
+  - [src/converter/output.zig](src/converter/output.zig)
+  - [src/converter/formats/osp.zig](src/converter/formats/osp.zig)
+  - [src/converter/formats/osd.zig](src/converter/formats/osd.zig)
+  - [src/converter/pipeline.zig](src/converter/pipeline.zig)
+  - [src/recipes/plan.zig](src/recipes/plan.zig)
+  - [src/recipes/ube/model.zig](src/recipes/ube/model.zig)
+  - [src/recipes/ube/refs.zig](src/recipes/ube/refs.zig)
+  - [src/recipes/ba3/model.zig](src/recipes/ba3/model.zig)
+  - [src/recipes/ba3/refs.zig](src/recipes/ba3/refs.zig)
+  - [app/workspace.zig](app/workspace.zig)
+  - [app/state.zig](app/state.zig)
+  - [app/main_ube.zig](app/main_ube.zig)
+  - [app/main_ba3.zig](app/main_ba3.zig)
+
+---
+
 ## 新增条目模板
 
 ```markdown

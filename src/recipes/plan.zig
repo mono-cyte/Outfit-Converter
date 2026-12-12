@@ -108,19 +108,25 @@ const Builder = struct {
     ) !void {
         const a = self.a;
 
-        // DataFolder 重名：不同 outfit 共用一个目录时追加 " - <set_name>"。
-        var folder = id.data_folder;
+        const trimmed_outfit = std.mem.trim(u8, id.outfit_name, " \t\r\n");
+        const outfit_name: []const u8 = if (trimmed_outfit.len > 0) try a.dupe(u8, trimmed_outfit) else try a.dupe(u8, "_");
+
+        // DataFolder 先按 Windows 安全段名清洗再做重名去重，防止尾随空格/点或非法字符穿透到文件系统。
+        var folder: []const u8 = try fpath.sanitizeSegment(a, id.data_folder);
         const fkey = try text.toLowerAscii(a, folder);
         if (self.folder_owner.get(fkey)) |owner| {
-            if (!std.mem.eql(u8, owner, id.outfit_name)) {
-                folder = try std.fmt.allocPrint(a, "{s} - {s}", .{ folder, if (tag.len > 0) tag else id.outfit_name });
-                try self.folder_owner.put(a, try text.toLowerAscii(a, folder), id.outfit_name);
+            if (!std.mem.eql(u8, owner, outfit_name)) {
+                const raw_tag = std.mem.trim(u8, tag, " \t\r\n");
+                const suffix = if (raw_tag.len > 0) raw_tag else outfit_name;
+                const combined = try std.fmt.allocPrint(a, "{s} - {s}", .{ folder, suffix });
+                folder = try fpath.sanitizeSegment(a, combined);
+                try self.folder_owner.put(a, try text.toLowerAscii(a, folder), outfit_name);
             }
         } else {
-            try self.folder_owner.put(a, fkey, id.outfit_name);
+            try self.folder_owner.put(a, fkey, outfit_name);
         }
 
-        const out_dir = try std.fmt.allocPrint(a, "{s}\\ShapeData\\{s}", .{ opts.output.bs_root, folder });
+        const out_dir = try fpath.pathJoin(a, &.{ opts.output.bs_root, "ShapeData", folder });
 
         // base 冲突：同一输出目录内追加 _2、_3。
         var base = id.base;
@@ -142,7 +148,7 @@ const Builder = struct {
 
         try self.tasks.append(a, .{
             .src_nif = try a.dupe(u8, src_nif),
-            .identity = .{ .outfit_name = id.outfit_name, .data_folder = folder, .base = base },
+            .identity = .{ .outfit_name = outfit_name, .data_folder = folder, .base = base },
             .group = try dupeStrList(a, opts.output.group),
             .source_osp = if (source_osp) |p| try a.dupe(u8, p) else null,
             .source_set = if (source_set) |s| try a.dupe(u8, s) else null,
@@ -238,6 +244,36 @@ test "planWork: different outfits sharing a folder get the set suffix" {
     try std.testing.expectEqualStrings("Second Set", list.tasks[1].identity.outfit_name);
     try std.testing.expectEqualStrings("shareddata - Second Set", list.tasks[1].identity.data_folder);
     for (list.tasks) |task| try std.testing.expectEqualStrings("Armor\\Armor.nif", task.identity.base);
+}
+
+test "planWork: strips trailing spaces/dots from DataFolder and suffix while preserving verbatim source_set" {
+    var index = mesh.MeshIndex.init(std.testing.allocator);
+    defer index.deinit();
+    for ([_][]const u8{ "DH 3BA Necromancer Robe", "DH 3BA Necromancer Hood " }) |set| {
+        try index.addOsp(set, .{
+            .osp_file = "DH 3BA Necromancer Robe.osp",
+            .set_name = set,
+            .data_folder = "DH 3BA Necromancer Robe ",
+            .src_nif = "source.nif",
+            .output_path = "meshes/Armor",
+            .output_file = "Armor.nif",
+            .canonical_path = "Armor\\Armor.nif",
+            .state = .present,
+        });
+    }
+    var sources = try discover.planSources(std.testing.allocator, &index, .{ .mode = .osp_only });
+    defer sources.deinit();
+    var list = try planWork(std.testing.allocator, sources.sources, .{
+        .output = .{ .bs_root = "out", .group = &.{} },
+    });
+    defer list.deinit();
+
+    try std.testing.expectEqual(@as(usize, 2), list.tasks.len);
+    try std.testing.expectEqualStrings("DH 3BA Necromancer Robe", list.tasks[0].identity.data_folder);
+    try std.testing.expectEqualStrings("DH 3BA Necromancer Hood", list.tasks[1].identity.outfit_name);
+    try std.testing.expectEqualStrings("DH 3BA Necromancer Robe - DH 3BA Necromancer Hood", list.tasks[1].identity.data_folder);
+    // 源 SliderSet 名保留原样，保证源 OSP zap / override 查找不失配
+    try std.testing.expectEqualStrings("DH 3BA Necromancer Hood ", list.tasks[1].source_set.?);
 }
 
 test "planWork: duplicate bases get _2 and _3 within their output folder" {

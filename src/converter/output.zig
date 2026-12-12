@@ -19,6 +19,7 @@ const slider_mod = @import("algos/slider.zig");
 pub const Paths = struct {
     bs_root: []const u8,
     name: []const u8,
+    data_folder: []const u8,
     fname: []const u8,
     base: []const u8,
     shape_dir: []const u8,
@@ -27,14 +28,18 @@ pub const Paths = struct {
     osd_name: []const u8,
 
     pub fn plan(allocator: std.mem.Allocator, identity: common.OutputIdentity, bs_root: []const u8) !Paths {
-        const owned_root = try allocator.dupe(u8, bs_root);
+        const owned_root = try allocator.dupe(u8, std.mem.trimEnd(u8, std.mem.trim(u8, bs_root, " \t\r\n"), "\\/"));
         errdefer allocator.free(owned_root);
 
-        const name = try allocator.dupe(u8, identity.outfit_name);
+        const trimmed_name = std.mem.trim(u8, identity.outfit_name, " \t\r\n");
+        const name = try allocator.dupe(u8, if (trimmed_name.len > 0) trimmed_name else "_");
         errdefer allocator.free(name);
 
+        const data_folder = try fpath.sanitizeSegment(allocator, identity.data_folder);
+        errdefer allocator.free(data_folder);
+
         // base 是相对 meshes 的游戏内路径；统一成反斜杠形式。
-        const base = try allocator.dupe(u8, identity.base);
+        const base = try allocator.dupe(u8, std.mem.trim(u8, identity.base, " \t\r\n"));
         errdefer allocator.free(base);
         for (base) |*c| {
             if (c.* == '/') c.* = '\\';
@@ -42,7 +47,7 @@ pub const Paths = struct {
 
         const fname = try osp.safe(allocator, fpath.baseName(base));
         errdefer allocator.free(fname);
-        const shape_dir = try std.fmt.allocPrint(allocator, "{s}\\ShapeData\\{s}", .{ bs_root, identity.data_folder });
+        const shape_dir = try fpath.pathJoin(allocator, &.{ owned_root, "ShapeData", data_folder });
         errdefer allocator.free(shape_dir);
 
         const nif_path = try std.fmt.allocPrint(allocator, "{s}\\{s}.nif", .{ shape_dir, fname });
@@ -54,6 +59,7 @@ pub const Paths = struct {
         return .{
             .bs_root = owned_root,
             .name = name,
+            .data_folder = data_folder,
             .fname = fname,
             .base = base,
             .shape_dir = shape_dir,
@@ -66,6 +72,7 @@ pub const Paths = struct {
     pub fn deinit(self: *const Paths, allocator: std.mem.Allocator) void {
         allocator.free(self.bs_root);
         allocator.free(self.name);
+        allocator.free(self.data_folder);
         allocator.free(self.fname);
         allocator.free(self.base);
         allocator.free(self.shape_dir);
@@ -130,7 +137,7 @@ pub fn writeProject(
     logReport(allocator, paths.name, &project);
 
     // .osp 与 SliderGroups 都写到 BodySlide 根目录。
-    const osp_path = try osp.writeOspDoc(allocator, io, paths.bs_root, project.identity.outfit_name, set);
+    const osp_path = try osp.writeOspDoc(allocator, io, paths.bs_root, paths.name, set);
     defer allocator.free(osp_path);
 
     // 调用方分组按给定顺序；路线保底分组只补缺。writeGroup 会读回现有成员再追加，因此多次转换可累积。
@@ -217,7 +224,7 @@ pub fn buildSliderSet(arena: std.mem.Allocator, project: Project) !osp.OspSlider
 
     return .{
         .name = paths.name,
-        .data_folder = project.identity.data_folder,
+        .data_folder = paths.data_folder,
         .source_file = paths.fname,
         .output_path = output_path,
         .output_file = fpath.baseName(paths.base),
@@ -420,10 +427,11 @@ test "generatedZapName: 源 zap 与 UBE 滑块重名时稳定递增" {
 
 test "Paths.plan: no IO dependency and exact normalized output paths" {
     const a = std.testing.allocator;
-    const paths = try Paths.plan(a, .{ .outfit_name = "Test Outfit", .data_folder = "Data", .base = "armor/file:name" }, "__nonexistent_output_root__");
+    const paths = try Paths.plan(a, .{ .outfit_name = "Test Outfit ", .data_folder = "Data . ", .base = "armor/file:name " }, "__nonexistent_output_root__\\");
     defer paths.deinit(a);
     try std.testing.expectEqualStrings("__nonexistent_output_root__", paths.bs_root);
     try std.testing.expectEqualStrings("Test Outfit", paths.name);
+    try std.testing.expectEqualStrings("Data", paths.data_folder);
     try std.testing.expectEqualStrings("file_name", paths.fname);
     try std.testing.expectEqualStrings("armor\\file:name", paths.base);
     try std.testing.expectEqualStrings("__nonexistent_output_root__\\ShapeData\\Data", paths.shape_dir);

@@ -250,9 +250,7 @@ pub const UbeRoute = struct {
             try workspace.appendFmt(&buf, allocator, "# No OSP SliderSets found (ESP-only fallback items: {d}).\n", .{esp_only});
         }
 
-        var f = try std.Io.Dir.cwd().createFile(io, out_path, .{});
-        defer f.close(io);
-        try f.writeStreamingAll(io, buf.items);
+        try foundation.fs.writeFileAtomic(allocator, io, out_path, buf.items);
         return out_path;
     }
 
