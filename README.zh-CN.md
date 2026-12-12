@@ -1,5 +1,7 @@
 # Outfit Converter 使用指南（超白话版）
 
+> **语言：** [English](README.md) | **简体中文**
+
 把 Skyrim（天际 SE/VR）的服装一键转换成 **UBE** 或 **CBBE 3BA** 的 BodySlide 工程，支持批量自动转、只重转改过的 Mod（增量构建）、按单件微调防穿模。
 
 ---
