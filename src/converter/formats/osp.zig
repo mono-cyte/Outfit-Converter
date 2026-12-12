@@ -304,73 +304,119 @@ pub const ZapSlider = struct {
     rows: []const ZapRow,
 };
 
-/// 读取一个部件的 SliderSet .osp：先挑 <DataFolder> 与 folder 匹配的 SliderSet（无匹配退回第一个），
-/// 再逐项读 <Slider> 及其 <Data name>。文件不存在或没有 <SliderSet> 时返回空切片。
-/// 与 readSliderSets（摘要）不同：这里返回完整 Slider+Data。返回内存归 allocator。
-pub fn readSliders(allocator: std.mem.Allocator, io: std.Io, path: []const u8, folder: []const u8) ![]const Slider {
+/// `readSliders` 的选择条件：优先按 `set_name` 选 `<SliderSet>`，回落 `folder`（`<DataFolder>`），再回落首个；
+/// `<Slider>` 内优先选 `target == target_shape` 的 `<Data>` 行，回落首个 `<Data>`。
+pub const SliderQuery = struct {
+    folder: []const u8,
+    set_name: ?[]const u8 = null,
+    target_shape: ?[]const u8 = null,
+};
+
+/// 读取一个部件的 SliderSet .osp：按 `query` 匹配目标 `<SliderSet>` 并读出全部 `<Slider>` 及对应 `<Data name>`。
+/// 文件不存在或没有 `<SliderSet>` 时返回空切片。返回内存归 allocator。
+pub fn readSliders(allocator: std.mem.Allocator, io: std.Io, path: []const u8, query: SliderQuery) ![]const Slider {
     const buf = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, std.Io.Limit.limited(common.MAX_READ)) catch return &.{};
     defer allocator.free(buf); // 返回的 []Slider 已独立 dupe，不依赖 buf
-    return parseSlidersFromText(allocator, buf, folder);
+    return parseSlidersFromText(allocator, buf, query);
 }
 
 /// 同上，但直接接受 OSP 文本（便于单元测试）。用外部 XML 库流式解析。
-pub fn parseSlidersFromText(allocator: std.mem.Allocator, text: []const u8, folder: []const u8) ![]const Slider {
-    var sr: xml.Reader.Static = .init(allocator, text, .{});
+pub fn parseSlidersFromText(allocator: std.mem.Allocator, text: []const u8, query: SliderQuery) ![]const Slider {
+    var sr: xml.Reader.Static = .init(allocator, text, .{ .namespace_aware = false });
     defer sr.deinit();
     const reader = &sr.interface;
 
     var chosen: ?[]const Slider = null;
+    var folder_match: ?[]const Slider = null;
     var first: ?[]const Slider = null;
+    errdefer {
+        if (chosen) |c| freeSliderList(allocator, c);
+        if (folder_match) |fm| {
+            if (chosen == null or fm.ptr != chosen.?.ptr) freeSliderList(allocator, fm);
+        }
+        if (first) |f| {
+            const alias_c = chosen != null and f.ptr == chosen.?.ptr;
+            const alias_fm = folder_match != null and f.ptr == folder_match.?.ptr;
+            if (!alias_c and !alias_fm) freeSliderList(allocator, f);
+        }
+    }
+
     while (true) {
         const node = reader.read() catch break;
         switch (node) {
             .eof => break,
             .element_start => if (std.mem.eql(u8, reader.elementName(), "SliderSet")) {
-                const parsed = try parseSliderSetContent(allocator, reader, folder);
-                if (first == null) {
-                    first = parsed.items;
-                } else if (!parsed.matched) {
-                    // 不是第一个，也不匹配：释放
-                    for (parsed.items) |slider| slider.deinit(allocator);
-                    allocator.free(parsed.items);
-                }
-                if (parsed.matched) {
-                    // 找到匹配：只在 first 与 parsed 不同时才释放 first
-                    if (first) |f| {
-                        if (f.ptr != parsed.items.ptr) {
-                            for (f) |slider| slider.deinit(allocator);
-                            allocator.free(f);
-                        }
-                    }
+                const set_attr = if (reader.attributeIndex("name")) |i|
+                    reader.attributeValue(i) catch ""
+                else
+                    "";
+                const set_matched = if (query.set_name) |want|
+                    want.len > 0 and std.ascii.eqlIgnoreCase(std.mem.trim(u8, set_attr, " \t\r\n"), want)
+                else
+                    false;
+
+                const parsed = try parseSliderSetContent(allocator, reader, query.folder, query.target_shape);
+                const keep_as_chosen = set_matched or (query.set_name == null and parsed.folder_matched);
+                const keep_as_folder = !keep_as_chosen and parsed.folder_matched and folder_match == null;
+                const keep_as_first = first == null;
+
+                if (keep_as_first) first = parsed.items;
+                if (keep_as_folder) folder_match = parsed.items;
+                if (keep_as_chosen) {
                     chosen = parsed.items;
                     break;
+                }
+                if (!keep_as_first and !keep_as_folder) {
+                    freeSliderList(allocator, parsed.items);
                 }
             },
             else => {},
         }
     }
-    return chosen orelse first orelse &.{};
+
+    const result = chosen orelse folder_match orelse first orelse return &.{};
+    if (folder_match) |fm| {
+        if (fm.ptr != result.ptr) freeSliderList(allocator, fm);
+    }
+    if (first) |f| {
+        const alias_fm = folder_match != null and f.ptr == folder_match.?.ptr;
+        if (f.ptr != result.ptr and !alias_fm) freeSliderList(allocator, f);
+    }
+    return result;
 }
 
-const ParsedSet = struct { items: []const Slider, matched: bool };
+fn freeSliderList(allocator: std.mem.Allocator, list: []const Slider) void {
+    for (list) |slider| slider.deinit(allocator);
+    allocator.free(list);
+}
+
+const ParsedSet = struct { items: []const Slider, folder_matched: bool };
 
 /// reader 位于 <SliderSet> 的 element_start；读到其结束，收集 DataFolder 匹配与滑块。
-fn parseSliderSetContent(allocator: std.mem.Allocator, reader: *xml.Reader, folder: []const u8) !ParsedSet {
-    var matched = false;
+fn parseSliderSetContent(
+    allocator: std.mem.Allocator,
+    reader: *xml.Reader,
+    folder: []const u8,
+    target_shape: ?[]const u8,
+) !ParsedSet {
+    var folder_matched = false;
     var list: std.ArrayList(Slider) = .empty;
-    errdefer list.deinit(allocator);
+    errdefer {
+        for (list.items) |sl| sl.deinit(allocator);
+        list.deinit(allocator);
+    }
     while (true) {
         const node = reader.read() catch break;
         switch (node) {
-            .element_end => return .{ .items = try list.toOwnedSlice(allocator), .matched = matched },
+            .element_end => return .{ .items = try list.toOwnedSlice(allocator), .folder_matched = folder_matched },
             .element_start => {
                 const name = reader.elementName();
                 if (std.mem.eql(u8, name, "DataFolder")) {
                     if (reader.readElementText()) |txt| {
-                        if (std.mem.eql(u8, std.mem.trim(u8, txt, " \t\r\n"), folder)) matched = true;
+                        if (std.mem.eql(u8, std.mem.trim(u8, txt, " \t\r\n"), folder)) folder_matched = true;
                     } else |_| {}
                 } else if (std.mem.eql(u8, name, "Slider")) {
-                    if (try readSliderEntry(allocator, reader)) |sl| try list.append(allocator, sl);
+                    if (try readSliderEntry(allocator, reader, target_shape)) |sl| try list.append(allocator, sl);
                 } else {
                     reader.skipElement() catch {};
                 }
@@ -378,30 +424,50 @@ fn parseSliderSetContent(allocator: std.mem.Allocator, reader: *xml.Reader, fold
             else => {},
         }
     }
-    return .{ .items = try list.toOwnedSlice(allocator), .matched = matched };
+    return .{ .items = try list.toOwnedSlice(allocator), .folder_matched = folder_matched };
 }
 
-/// reader 位于 <Slider> 的 element_start；收集属性（保持顺序）与首个 <Data name>，读到结束。
+/// reader 位于 <Slider> 的 element_start；收集属性（保持顺序）与目标形状的 `<Data name>`（无匹配回落首个），读到结束。
 /// 没有 name 属性时返回 null（无 name 的 <Slider> 不收集）。
-fn readSliderEntry(allocator: std.mem.Allocator, reader: *xml.Reader) !?Slider {
+fn readSliderEntry(allocator: std.mem.Allocator, reader: *xml.Reader, target_shape: ?[]const u8) !?Slider {
     const attrs = try readAttrs(allocator, reader);
     errdefer freeAttrs(allocator, attrs);
     const slider_name = attrValue(attrs, "name");
-    var data_name: ?[]const u8 = null;
-    errdefer if (data_name) |dn| allocator.free(dn);
+    var first_data: ?[]const u8 = null;
+    errdefer if (first_data) |dn| allocator.free(dn);
+    var matched_data: ?[]const u8 = null;
+    errdefer if (matched_data) |dn| allocator.free(dn);
+
     while (true) {
         const node = try reader.read();
         switch (node) {
             .element_end => {
-                if (slider_name) |name| return Slider{ .name = name, .attrs = attrs, .data = data_name };
-                if (data_name) |dn| allocator.free(dn);
+                if (slider_name) |name| {
+                    const chosen_data = if (matched_data) |md| blk: {
+                        if (first_data) |fd| allocator.free(fd);
+                        break :blk md;
+                    } else first_data;
+                    return Slider{ .name = name, .attrs = attrs, .data = chosen_data };
+                }
+                if (matched_data) |md| allocator.free(md);
+                if (first_data) |fd| allocator.free(fd);
                 freeAttrs(allocator, attrs);
                 return null;
             },
             .element_start => {
-                if (data_name == null and std.mem.eql(u8, reader.elementName(), "Data")) {
+                if (std.mem.eql(u8, reader.elementName(), "Data")) {
                     if (reader.attributeIndex("name")) |di| {
-                        data_name = try reader.attributeValueAlloc(allocator, di);
+                        const target_match = if (target_shape) |want| blk: {
+                            if (matched_data != null) break :blk false;
+                            const ti = reader.attributeIndex("target") orelse break :blk false;
+                            const tv = reader.attributeValue(ti) catch break :blk false;
+                            break :blk std.ascii.eqlIgnoreCase(std.mem.trim(u8, tv, " \t\r\n"), want);
+                        } else false;
+                        if (target_match) {
+                            matched_data = try reader.attributeValueAlloc(allocator, di);
+                        } else if (first_data == null) {
+                            first_data = try reader.attributeValueAlloc(allocator, di);
+                        }
                     }
                 }
                 reader.skipElement() catch {};

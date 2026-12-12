@@ -293,6 +293,46 @@
 
 ---
 
+### ISSUE-010
+- **标题**：配置 `UBE 2.0 Uni_everything`（或自定义/改名参考）时转换直接失败（`NoPartShapes`）
+- **状态**：已修复（已通过全仓单测、Python 绑定、5 种名称形式 `smoke` 与真机转换验证）
+- **涉及资产与复现条件**：
+  - Mod / Outfit / Shape：`UBE Conversion references` 中的 `UBE 2.0 Uni_everything`（NIF 内形状名为 `UBE_Uni_everything`）、`UBE 2.0 Uni_everything+string`（NIF 内形状名为 `UBE_Uni_everything+string`），以及任何用户自定义、新增或改名的参考模板
+  - 配置与预设：`converter.toml` 中设置 `ref = "UBE 2.0 Uni_everything"` 后执行 `outfit2ube run`
+- **现象**：
+  - `outfit2ube run` 在初始化 `Converter` 时立刻以 `NoPartShapes` 失败，整个 Mod 0 件成功。
+- **根因**：
+  1. [src/recipes/ube/refs.zig](src/recipes/ube/refs.zig) 过去采用静态路径模板硬编码假设：`RefTemplates\UBE 2.0 TBD and 3BA conversion sliders\{name}.osp`、`ShapeData\{name}\{name}.nif`、`ShapeData\{name}\{name}.osd` 且 NIF 内部形状名必须等于 `{name}`；
+  2. 官方 `UBE 2.0 Uni_everything.nif` 实际形状名为 `UBE_Uni_everything`，导致 `bundle.loadSegment` 调用 `file.shapeByName("UBE 2.0 Uni_everything")` 返回 `null` 并抛 `error.NoPartShapes`；同理任何用户自定义、改名或放在其他子目录的参考都会直接失效。
+- **修复方案（体系化重构）**：
+  1. **新增 BodySlide 动态参考目录模块 [src/bodyslide/ref_catalog.zig](src/bodyslide/ref_catalog.zig)**（复用于 [src/foundation/fs.zig](src/foundation/fs.zig) 新增的 `walkDirFiles`）：
+     - 递归扫描 `UBE Conversion references\CalienteTools\Bodyslide` 下的 `RefTemplates\*.xml`、`RefTemplates\**\*.osp`、`SliderSets\**\*.osp` 及模板额外引用的 `.osp`；
+     - 从 OSP 本身读取真实 `<DataFolder>`、`<SourceFile>`（NIF）、`<Shape target>`、`<Slider><Data>`（本地/非本地 OSD）与 `<SliderSet name>`；
+     - 按确定性 5 级优先级（每级先精确、再大小写不敏感，且校验 NIF 磁盘存在）解析名称：Template 显示名 → `<SliderSet name>` → `.osp` 文件名 stem → `<DataFolder>` → `<Shape target>`。
+  2. **多 SliderSet / 多形状精确滑块读取（[route.zig](src/converter/route.zig)、[bundle.zig](src/converter/bundle.zig)、[osp.zig](src/converter/formats/osp.zig)）**：
+     - `route.Segment` 新增可选 `sliders_set`，`osp.readSliders` 改为接收 `SliderQuery{ folder, set_name, target_shape }`，支持单 `.osp` 内多 `<SliderSet>` 与多 `<Shape>` 精确匹配。
+  3. **收口 [src/recipes/ube/refs.zig](src/recipes/ube/refs.zig) 与增量指纹（[app/main_ube.zig](app/main_ube.zig)）**：
+     - 移除 `validateReference`、`initUnchecked` 及硬编码子目录，统一通过 `Paths.init` 动态解析；查找失败时在日志中列出实际扫描到的全部可用参考名；`hashRefAssets` 改为对动态解析出的真实 `nif`/`osd`/`osp`/`shape`/`sliders_set` 计算指纹。
+- **验证记录**：
+  - `zig build check --summary all`：24/24 步全部通过（含 `fmt-check` 与新增 [src/bodyslide/ref_catalog.zig](src/bodyslide/ref_catalog.zig) 5 级查找/多集合/非本地 OSD 单测、[src/converter/error_path_tests.zig](src/converter/error_path_tests.zig) 多集合多形状滑块单测）；
+  - `tests/python/check_bindings.py`：7/7 通过；
+  - `zig build smoke` 5 种写法全部 `INIT OK`：`UBE 2.0 Uni_everything`、`11 UBE 2.0 Uni_smoothed_details`（XML 模板显示名）、`UBE_Uni_everything`（Shape 名）、`UBE 2.0 Uni_everything+string`、`UBE SE 2.0 Uni_All`；
+  - `ReleaseFast` `outfit2ube.exe` 端到端转换 `Sangria Boots`（`--ref-name "UBE 2.0 Uni_everything"`）：1/1 成功，208/209 滑块全部正常载入；非法名称正确返回 `InvalidReference` 并打印全部已扫描参考清单。
+- **关联文件**：
+  - [src/foundation/fs.zig](src/foundation/fs.zig)
+  - [src/bodyslide/ref_catalog.zig](src/bodyslide/ref_catalog.zig)
+  - [src/bodyslide/tests.zig](src/bodyslide/tests.zig)
+  - [src/converter/route.zig](src/converter/route.zig)
+  - [src/converter/bundle.zig](src/converter/bundle.zig)
+  - [src/converter/formats/osp.zig](src/converter/formats/osp.zig)
+  - [src/converter/error_path_tests.zig](src/converter/error_path_tests.zig)
+  - [src/recipes/ube/refs.zig](src/recipes/ube/refs.zig)
+  - [src/recipes/ube/model.zig](src/recipes/ube/model.zig)
+  - [app/main_ube.zig](app/main_ube.zig)
+  - [build.zig](build.zig)
+
+---
+
 ## 新增条目模板
 
 ```markdown

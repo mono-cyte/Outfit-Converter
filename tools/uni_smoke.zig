@@ -6,7 +6,7 @@
 //!
 //! 用法（项目根目录下，需要 ref/）：
 //!   zig build smoke                                   # 默认 release 基线
-//!   zig build smoke -Dvariant="UBE SE 2.0 Uni_All"    # 指定 Uni 变体精确目录名
+//!   zig build smoke -Dvariant="UBE SE 2.0 Uni_All"    # 指定 Conversion references 下的任意参考名
 
 const std = @import("std");
 const converter = @import("converter");
@@ -16,8 +16,8 @@ const build_options = @import("build_options");
 
 pub fn main() !void {
     const allocator = std.heap.smp_allocator;
-    // variant：Uni 参考的精确目录名（== NIF 形状名），或 "<release>" 选基线；为空也用基线。
-    // 存在性由 Paths.init 校验，失败在加载几何前以 InvalidReference 报错。
+    // variant：Conversion references 下的参考名（Template 显示名 / SliderSet 名 / OSP 文件名 / DataFolder / Shape 名），
+    // 或 "<release>" 选基线；为空也用基线。解析由 Paths.init 经 ref_catalog 动态完成，失败返回 InvalidReference。
     const reference: ube_refs.Reference = if (build_options.variant.len == 0) ube_refs.release else build_options.variant;
 
     var threaded: std.Io.Threaded = .init(std.heap.page_allocator, .{});

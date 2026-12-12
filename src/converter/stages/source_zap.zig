@@ -60,7 +60,7 @@ pub fn compute(
     if (osp_path.len == 0) return &.{};
 
     const zsliders = osp.readZapSliders(arena, io, osp_path, in.source_set orelse "") catch |err| {
-        log.warn("zap", "源 OSP 读取失败 {s}: {s}", .{ osp_path, @errorName(err) });
+        log.warn("zap", "failed to read source OSP {s}: {s}", .{ osp_path, @errorName(err) });
         return &.{};
     };
     if (zsliders.len == 0) return &.{};
@@ -83,7 +83,7 @@ pub fn compute(
     if (!has_target) return &.{};
 
     var doc = loadSourceOsd(arena, io, in.src_nif, zsliders) orelse {
-        log.warn("zap", "源 OSD 不可用，跳过源装备 zap：{s}", .{in.src_nif});
+        log.warn("zap", "source OSD unavailable, skipping source outfit zaps: {s}", .{in.src_nif});
         return &.{};
     };
     defer doc.deinit();
@@ -166,7 +166,7 @@ fn preserveEquipmentRow(
     const record = findRecord(in.records, target) orelse return false;
     const entry = doc.find(source_name) orelse return false;
     if (!entryFits(entry, record.gpos.len)) {
-        log.warn("zap", "{s}: 源 OSD 条目 {s} 越界，跳过", .{ target, source_name });
+        log.warn("zap", "{s}: source OSD entry {s} out of bounds, skipping", .{ target, source_name });
         return false;
     }
 
@@ -203,7 +203,7 @@ fn migrateBodyRow(
     const record = findRecord(in.records, target) orelse return false;
     const entry = doc.find(source_name) orelse return false;
     if (!entryFits(entry, record.gpos.len)) {
-        log.warn("zap", "{s}: 源 OSD 条目 {s} 越界，跳过", .{ target, source_name });
+        log.warn("zap", "{s}: source OSD entry {s} out of bounds, skipping", .{ target, source_name });
         return false;
     }
     // 空集合无可迁移；同时保证下方 KNN 不会拿到空点集。
@@ -212,7 +212,7 @@ fn migrateBodyRow(
     const meta = types.metaLookupRenamed(in.metas, in.renames, target);
     const partitions = if (meta) |m| m.partitions else &.{};
     if (partitions.len == 0) {
-        log.warn("zap", "源身体 {s} 无分区数据，zap 行 {s} 无法路由", .{ target, source_name });
+        log.warn("zap", "source body {s} has no partition data, cannot route zap row {s}", .{ target, source_name });
         return false;
     }
 
@@ -260,7 +260,7 @@ fn migrateBodyRow(
     }
     // 分区命中过却全程 0 顶点：反查场异常的信号，warn 留痕（宁缺勿错，行照常跳过）。
     if (routed and !migrated) {
-        log.warn("zap", "身体 zap 行 {s} 迁移 0 顶点，跳过", .{source_name});
+        log.warn("zap", "body zap row {s} migrated 0 vertices, skipping", .{source_name});
     }
     return migrated;
 }

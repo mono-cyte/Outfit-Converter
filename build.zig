@@ -43,6 +43,17 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .imports = &.{.{ .name = "xml", .module = xml_dep.module("xml") }},
     });
+    const ref_catalog_imports = [_]std.Build.Module.Import{
+        .{ .name = "xml", .module = xml_dep.module("xml") },
+        .{ .name = "common", .module = common_mod },
+        .{ .name = "foundation", .module = foundation_mod },
+    };
+    const ref_catalog_mod = b.createModule(.{
+        .root_source_file = b.path("src/bodyslide/ref_catalog.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &ref_catalog_imports,
+    });
 
     // converter 及其测试根共享的 import：新增依赖只改这一处。
     const core_imports = [_]std.Build.Module.Import{
@@ -91,6 +102,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "recipe_plan", .module = recipe_plan_mod },
         .{ .name = "converter", .module = converter_mod },
         .{ .name = "discover", .module = discover_mod },
+        .{ .name = "ref_catalog", .module = ref_catalog_mod },
         .{ .name = "common", .module = common_mod },
         .{ .name = "foundation", .module = foundation_mod },
     };
@@ -186,7 +198,7 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "运行全仓纯内存回归测试");
     addTestRoot(b, test_step, target, optimize, "src/foundation/tests.zig", &foundation_imports, false);
     addTestRoot(b, test_step, target, optimize, "src/nifcore/tests.zig", &.{}, false);
-    addTestRoot(b, test_step, target, optimize, "src/bodyslide/osp_read.zig", &.{.{ .name = "xml", .module = xml_dep.module("xml") }}, false);
+    addTestRoot(b, test_step, target, optimize, "src/bodyslide/tests.zig", &ref_catalog_imports, false);
     addTestRoot(b, test_step, target, optimize, "src/converter/tests.zig", &core_imports, true);
     addTestRoot(b, test_step, target, optimize, "src/discover/tests.zig", &discover_imports, false);
     addTestRoot(b, test_step, target, optimize, "src/recipes/plan.zig", &recipe_plan_imports, true);
