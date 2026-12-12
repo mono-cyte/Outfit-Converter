@@ -1,4 +1,4 @@
 # 示例：调整 Mod 级 gap
 gap = 0.9
 # 示例：使用预设
-preset = "armor"
+preset = "fixed"
