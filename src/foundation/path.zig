@@ -116,6 +116,20 @@ pub fn sanitizeSegment(allocator: std.mem.Allocator, raw: []const u8) ![]u8 {
     return finalizeSegment(allocator, tmp);
 }
 
+/// BodySlide 文件名白名单清洗：仅保留 ASCII 字母数字、空格、`_`、`-`、`[]()` 与 `.`，其余替换 `_`，
+/// 再经 `finalizeSegment` 剥离尾随空格/点与 Windows 保留名（供 `.nif`/`.osd`/`.osp` 与去重键共用）。
+pub fn sanitizeAsciiSegment(allocator: std.mem.Allocator, raw: []const u8) ![]u8 {
+    const tmp = try allocator.alloc(u8, raw.len);
+    defer allocator.free(tmp);
+    for (raw, 0..) |c, i| {
+        tmp[i] = switch (c) {
+            'A'...'Z', 'a'...'z', '0'...'9', ' ', '_', '-', '[', ']', '(', ')', '.' => c,
+            else => '_',
+        };
+    }
+    return finalizeSegment(allocator, tmp);
+}
+
 /// 逐段清洗相对路径（支持 `/` 与 `\`，统一以 `\` 拼接），保证每一级目录与文件名均无尾随空格/点或非法字符。
 pub fn sanitizeRelPath(allocator: std.mem.Allocator, rel: []const u8) ![]u8 {
     var segs: std.ArrayList([]u8) = .empty;
